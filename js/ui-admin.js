@@ -420,8 +420,8 @@ function renderScoreOperatorSubtab(state, adminState) {
                                 </div>
                                 <div class="basic-team-score-controls">
                                     <button type="button" class="btn-step basic-score-step-btn" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" data-delta="-1" ${scoreAVal <= 0 ? 'disabled' : ''} aria-label="Giảm điểm ${escapeHtml(pairACode)}">&minus;</button>
-                                    <input type="number" min="0" max="99" class="form-input score-num-input basic-score-input tabular" data-action="set-score-input" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" value="${scoreAVal}" aria-label="Điểm Set ${setIdx + 1} ${escapeHtml(pairACode)}">
-                                    <button type="button" class="btn-step basic-score-step-btn is-plus" style="background:${escapeHtml(teamAColor)};color:#fff;border-color:${escapeHtml(teamAColor)};" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" data-delta="1" aria-label="Tăng điểm ${escapeHtml(pairACode)}">+1</button>
+                                    <input type="number" min="0" max="${config.pointCap || 15}" class="form-input score-num-input basic-score-input tabular" data-action="set-score-input" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" value="${scoreAVal}" aria-label="Điểm Set ${setIdx + 1} ${escapeHtml(pairACode)}">
+                                    <button type="button" class="btn-step basic-score-step-btn is-plus" style="background:${escapeHtml(teamAColor)};color:#fff;border-color:${escapeHtml(teamAColor)};" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" data-delta="1" ${scoreAVal >= (config.pointCap || 15) ? 'disabled' : ''} aria-label="Tăng điểm ${escapeHtml(pairACode)}">+1</button>
                                 </div>
                             </div>
 
@@ -432,8 +432,8 @@ function renderScoreOperatorSubtab(state, adminState) {
                                 </div>
                                 <div class="basic-team-score-controls">
                                     <button type="button" class="btn-step basic-score-step-btn" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" data-delta="-1" ${scoreBVal <= 0 ? 'disabled' : ''} aria-label="Giảm điểm ${escapeHtml(pairBCode)}">&minus;</button>
-                                    <input type="number" min="0" max="99" class="form-input score-num-input basic-score-input tabular" data-action="set-score-input" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" value="${scoreBVal}" aria-label="Điểm Set ${setIdx + 1} ${escapeHtml(pairBCode)}">
-                                    <button type="button" class="btn-step basic-score-step-btn is-plus" style="background:${escapeHtml(teamBColor)};color:#fff;border-color:${escapeHtml(teamBColor)};" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" data-delta="1" aria-label="Tăng điểm ${escapeHtml(pairBCode)}">+1</button>
+                                    <input type="number" min="0" max="${config.pointCap || 15}" class="form-input score-num-input basic-score-input tabular" data-action="set-score-input" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" value="${scoreBVal}" aria-label="Điểm Set ${setIdx + 1} ${escapeHtml(pairBCode)}">
+                                    <button type="button" class="btn-step basic-score-step-btn is-plus" style="background:${escapeHtml(teamBColor)};color:#fff;border-color:${escapeHtml(teamBColor)};" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" data-delta="1" ${scoreBVal >= (config.pointCap || 15) ? 'disabled' : ''} aria-label="Tăng điểm ${escapeHtml(pairBCode)}">+1</button>
                                 </div>
                             </div>
                         </div>

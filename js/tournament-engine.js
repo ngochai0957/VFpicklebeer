@@ -239,10 +239,8 @@ export function normalizeConfig(rawConfig) {
     const rawTopLimit = merged.awardsTopLimit === undefined || merged.awardsTopLimit === null ? 5 : Number(merged.awardsTopLimit);
     const awardsTopLimit = AWARDS_TOP_LIMITS.includes(rawTopLimit) ? rawTopLimit : 5;
 
-    const rawCap = merged.pointCap !== undefined && merged.pointCap !== null && merged.pointCap !== ''
-        ? Number(merged.pointCap)
-        : DEFAULT_CONFIG.pointCap;
-    const pointCap = Number.isFinite(rawCap) && rawCap >= 0 ? Math.floor(rawCap) : DEFAULT_CONFIG.pointCap;
+    const rawCap = Number(merged.pointCap);
+    const pointCap = Number.isFinite(rawCap) && rawCap > 0 ? Math.floor(rawCap) : DEFAULT_CONFIG.pointCap;
     const rawSwitch = merged.switchCourtAtPoint !== undefined && merged.switchCourtAtPoint !== null && merged.switchCourtAtPoint !== ''
         ? Number(merged.switchCourtAtPoint)
         : DEFAULT_CONFIG.switchCourtAtPoint;

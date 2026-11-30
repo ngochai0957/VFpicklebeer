@@ -1028,13 +1028,14 @@ function updateBasicSetScore(subId, setIdx, side, nextRawScore) {
     const sets = Array.isArray(sm.sets) ? sm.sets.map((s) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0 })) : [{ a: 0, b: 0 }];
     if (!sets[setIdx]) return;
 
+    const config = normalizeConfig(appState.data.tournament?.config);
+    const maxCap = Math.max(1, Number(config.pointCap) || 15);
     const sideKey = side === 'b' ? 'b' : 'a';
     const prevMax = Math.max(sets[setIdx].a, sets[setIdx].b);
-    const clamped = Math.max(0, Math.min(99, Math.floor(Number(nextRawScore) || 0)));
+    const clamped = Math.max(0, Math.min(maxCap, Math.floor(Number(nextRawScore) || 0)));
     sets[setIdx][sideKey] = clamped;
     const nextMax = Math.max(sets[setIdx].a, sets[setIdx].b);
 
-    const config = normalizeConfig(appState.data.tournament?.config);
     const switchPt = Math.max(0, Number(config.switchCourtAtPoint) || 0);
     if (switchPt > 0 && prevMax < switchPt && nextMax >= switchPt) {
         showToast(`🔄 Một bên đã đạt ${switchPt} điểm — Đổi sân!`);
