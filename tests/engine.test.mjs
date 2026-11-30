@@ -23,9 +23,11 @@ import {
     evaluateSubMatch,
     evaluateTeamMatch,
     findDuplicateRosterPlayers,
+    formatMatchDuration,
     formatScheduleDisplay,
     generateRoundRobinSchedule,
     getLevelOrderPresets,
+    getSubMatchDurationSeconds,
     isDefaultLevelOrder,
     normalizeConfig,
     normalizeLevelOrder,
@@ -36,6 +38,7 @@ import {
     reconcileTeamPairsDisplayNames,
     resolveRegisteredDisplayName,
     resolveSubMatchDivisionLabel,
+    resolveSubMatchPairPlayers,
     resolveSubMatchSchedule,
     sanitizeRegistrationPayload,
     selectRallyRole,
@@ -176,9 +179,31 @@ test('calculateStandings applies exact tiebreaker order (TM Wins -> SubMatch Win
     const standings = calculateStandings(teams, teamMatches, subMatches, cfg);
     assert.deepEqual(standings.map((r) => r.team.id), ['tA', 'tC', 'tB']);
     assert.equal(standings[0].teamMatchWins, 1);
+    assert.equal(standings[0].leaguePoints, 3);
     assert.equal(standings[0].subMatchWins, 4);
+    assert.equal(standings[0].subMatchPoints, 12);
     assert.equal(standings[1].subMatchWins, 3);
     assert.equal(standings[2].subMatchWins, 2);
+
+    // When League Points (3 pts per win) are tied and average match duration is recorded, faster average duration ranks higher
+    const subMatchesWithDuration = [
+        { id: 'sd1', team_match_id: 'm1', level_index: 1, sets: [{ a: 11, b: 5 }, { a: 11, b: 5 }], status: 'completed', format_override: { durationMinutes: 30 } },
+        { id: 'sd2', team_match_id: 'm2', level_index: 1, sets: [{ a: 11, b: 9 }, { a: 11, b: 9 }], status: 'completed', format_override: { durationMinutes: 18 } },
+        { id: 'sd3', team_match_id: 'm3', level_index: 1, sets: [{ a: 11, b: 9 }, { a: 11, b: 9 }], status: 'completed', format_override: { durationMinutes: 20 } }
+    ];
+    // Each team played 2 matches:
+    // tA played m1 (30m) & m3 (20m) -> avg 25m
+    // tB played m1 (30m) & m2 (18m) -> avg 24m
+    // tC played m2 (18m) & m3 (20m) -> avg 19m
+    // All 3 teams have 1 Win = 3 points -> Order by fastest avg duration: tC (19m), tB (24m), tA (25m)
+    const standingsByDuration = calculateStandings(teams, teamMatches.slice(0, 3), subMatchesWithDuration, { bestOf: 3, pointsPerSet: 11, levelsCount: 1 });
+    assert.deepEqual(standingsByDuration.map((r) => r.team.id), ['tC', 'tB', 'tA']);
+    assert.equal(standingsByDuration[0].leaguePoints, 3);
+    assert.equal(standingsByDuration[0].avgMatchDurationMinutes, 19);
+    assert.equal(standingsByDuration[1].avgMatchDurationMinutes, 24);
+    assert.equal(standingsByDuration[2].avgMatchDurationMinutes, 25);
+    assert.equal(standingsByDuration[0].tieNote, 'Phân hạng bằng TG trung bình/trận');
+    assert.equal(formatMatchDuration(getSubMatchDurationSeconds(subMatchesWithDuration[1])), '18p');
 
     const evalTm1 = evaluateTeamMatch(teamMatches[0], subMatches, cfg);
     assert.equal(evalTm1.winner, 'A');
@@ -469,7 +494,7 @@ test('Live view hides upcoming pairs, shows ready pairs subdued, and distinguish
     assert.ok(adminHtml.includes('Sắp đấu'));
     assert.ok(adminHtml.includes('Đang đấu'));
     assert.ok(adminHtml.includes('Hoàn thành') || adminHtml.includes('✓ Xong'));
-    assert.ok(adminHtml.includes('data-action="move-sub-order"'));
+    assert.equal(adminHtml.includes('data-action="move-sub-order"'), false);
 
     // 4. Smart status sorting surfaces live pairs first, and explicit displayOrder overrides order cleanly
     subs[0].status = 'completed';
@@ -606,12 +631,11 @@ test('Awards leaderboards rank Best Pair, Top Scorer (regardless of win/loss), a
     const adminScoresHtml = renderAdminTab(state, { subtab: 'scores', selectedMatchId: 'tm_r2_ac' }, 'local');
     assert.equal(adminScoresHtml.includes('data-action="step-player-stat"'), false);
     assert.equal(adminScoresHtml.includes('data-action="input-player-stat"'), false);
-    assert.equal(adminScoresHtml.includes('data-action="input-score"'), false);
-    assert.equal(adminScoresHtml.includes('data-action="step-score"'), false);
     assert.equal(adminScoresHtml.includes('data-action="toggle-sync-set-score"'), false);
     assert.ok(adminScoresHtml.includes('set-readonly-board'));
-    assert.ok(adminScoresHtml.includes('Tấn công'));
-    assert.ok(adminScoresHtml.includes('Phòng thủ'));
+    assert.ok(adminScoresHtml.includes('basic-team-scorer-box'));
+    assert.ok(adminScoresHtml.includes('data-action="step-set-score"'));
+    assert.ok(adminScoresHtml.includes('data-action="set-score-input"'));
 });
 
 test('Doubles serve turn 1/2, court order 1/2 swap, alternating receiver on score, and Side-Out controls', () => {
@@ -739,63 +763,14 @@ test('Doubles serve turn 1/2, court order 1/2 swap, alternating receiver on scor
 
     const adminHtml = renderAdminTab(state, {
         subtab: 'scores',
-        selectedMatchId: 'tm_r2_ac',
-        rallyBySet: {
-            'sm_r2_ac_2:2': { serverSlot: 'a2', receiverSlot: 'b1', serveTurn: 2 }
-        },
-        rallyUndoBySet: {
-            'sm_r2_ac_2:2': [{ setScore: { a: 7, b: 6 } }]
-        }
+        selectedMatchId: 'tm_r2_ac'
     }, 'local');
-    assert.equal(adminHtml.includes('SIDE-OUT'), false);
-    assert.equal(adminHtml.includes('data-outcome="server-ace"'), false);
-    assert.ok(adminHtml.includes('tấn công'));
-    assert.ok(adminHtml.includes('phòng thủ'));
-    assert.ok(adminHtml.includes('Phát hỏng'));
-    assert.ok(adminHtml.includes('data-action="toggle-fixed-order"'));
-    assert.ok(adminHtml.includes('📌 Cố định vị trí: OFF'));
-    assert.ok(adminHtml.includes('1 · Phải'));
-    assert.ok(adminHtml.includes('2 · Trái'));
-    assert.ok(adminHtml.includes('data-action="select-rally-role"'));
-    assert.ok(adminHtml.includes('data-action="set-serve-turn"'));
-    assert.ok(adminHtml.includes('data-outcome="server-attack"'));
-    assert.ok(adminHtml.includes('data-outcome="partner-attack"'));
-    assert.ok(adminHtml.includes('data-outcome="recv1-defense"'));
-    assert.ok(adminHtml.includes('data-outcome="recv2-defense"'));
-    assert.ok(adminHtml.includes('data-outcome="serve-fault"'));
-    assert.ok(adminHtml.includes('data-action="undo-rally-outcome"'));
+    assert.ok(adminHtml.includes('basic-team-scorer-box'));
+    assert.ok(adminHtml.includes('data-action="step-set-score"'));
+    assert.ok(adminHtml.includes('data-action="set-score-input"'));
     assert.ok(adminHtml.includes('data-action="reset-set-stats"'));
-    assert.ok(adminHtml.includes('Hoàn tác (1)'));
-    assert.ok(adminHtml.includes('Phát 2'));
     assert.ok(adminHtml.includes('set-sticky-scorebar'));
-    assert.equal(adminHtml.includes('set-player-head'), false);
-    // Court simulator order inside set: sticky Set+Score bar -> PPA 3-number call bar -> 2-half court arena -> bottom fault/undo
-    assert.ok(adminHtml.includes('ppa-call-numbers'));
-    assert.ok(adminHtml.includes('8 - 6 - 2'));
-    assert.ok(adminHtml.includes('is-attack-half'));
-    assert.ok(adminHtml.includes('is-defense-half'));
-    assert.ok(adminHtml.includes('data-court-zone="true"'));
-    assert.ok(adminHtml.includes('data-action="swap-court-sides"'));
-    assert.ok(adminHtml.includes('<span class="serving-side-tag is-attack">Tấn công</span>'));
-    assert.ok(adminHtml.includes('<span class="serving-side-tag is-defense">Phòng thủ</span>'));
-    assert.equal(adminHtml.includes('court-role-live-tag'), false);
-    assert.ok(adminHtml.indexOf('set-sticky-scorebar') < adminHtml.indexOf('ppa-call-bar'));
-    assert.ok(adminHtml.indexOf('ppa-call-bar') < adminHtml.indexOf('court-arena'));
-    assert.ok(adminHtml.indexOf('court-arena') < adminHtml.indexOf('court-bottom-actions'));
-
-    const flippedAdminHtml = renderAdminTab(state, {
-        subtab: 'scores',
-        selectedMatchId: 'tm_r2_ac',
-        courtFlippedBySet: { 'sm_r2_ac_2:2': true }
-    }, 'local');
-    assert.ok(flippedAdminHtml.indexOf('data-court-half="b"') < flippedAdminHtml.indexOf('data-court-half="a"'));
-
-    // Top half places 1·Phải on Left col and 2·Trái on Right col; Bottom half places 2·Trái on Left col and 1·Phải on Right col (Phải chéo Phải, Trái chéo Trái)
-    const topHalfMatch = adminHtml.match(/data-court-pos="top"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
-    const bottomHalfMatch = adminHtml.match(/data-court-pos="bottom"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
-    assert.ok(topHalfMatch && bottomHalfMatch);
-    assert.ok(topHalfMatch[0].indexOf('1 · Phải') < topHalfMatch[0].indexOf('2 · Trái'));
-    assert.ok(bottomHalfMatch[0].indexOf('2 · Trái') < bottomHalfMatch[0].indexOf('1 · Phải'));
+    assert.ok(adminHtml.includes('🔄 Đã chạm 6 điểm — Đổi sân'));
 
     // Drag-and-drop position swap (same team) & cross-net Server -> Receiver assignment
     let dragRally = normalizeRallyState(null, pairA, pairB);
@@ -1115,21 +1090,21 @@ test('roster player catalog, exclusive select options, duplicate detection, and 
     assert.equal(uniqueValues.size, 4);
     assert.equal(uniqueKeys.size, 4);
 
-    // buildPlayerSelectOptionsHtml strictly shows only players matching targetLevel and excludes otherAssignedKeys
-    const otherAssigned = new Set(['cường']);
+    // Level 1 allows anyone (all levels + same-team multi-level players), while Level 2 & Level 3 filter by their level
+    const otherAssigned = new Map([['cường', '__BLOCKED__'], ['an (lê)', 'A2']]);
     const optHtmlForLv1 = buildPlayerSelectOptionsHtml(catalog, otherAssigned, '', 1);
     assert.equal(optHtmlForLv1.includes('value="Cường"'), false);
     assert.ok(optHtmlForLv1.includes('value="Bình"'));
-    assert.equal(optHtmlForLv1.includes('value="An (Lê)"'), false);
-    assert.equal(optHtmlForLv1.includes('value="An (Nguyễn)"'), false);
+    assert.ok(optHtmlForLv1.includes('value="An (Lê)"'));
+    assert.ok(optHtmlForLv1.includes('(Đang xếp: A2)'));
+    assert.ok(optHtmlForLv1.includes('value="An (Nguyễn)"'));
 
     const optHtmlForLv2 = buildPlayerSelectOptionsHtml(catalog, otherAssigned, '', 2);
     assert.ok(optHtmlForLv2.includes('value="An (Lê)"'));
     assert.equal(optHtmlForLv2.includes('value="Bình"'), false);
     assert.equal(optHtmlForLv2.includes('value="An (Nguyễn)"'), false);
-    assert.equal(optHtmlForLv2.includes('Level khác'), false);
 
-    // Pre-selected player whose registered level changed to another tier stays preserved with mismatch warning
+    // Pre-selected player whose registered level is different on Level 2 stays preserved with mismatch warning
     const mismatchOptHtml = buildPlayerSelectOptionsHtml(catalog, otherAssigned, 'Bình', 2);
     assert.ok(mismatchOptHtml.includes('value="Bình" selected>Bình (Đang Lv1 — lệch hạng)</option>'));
     assert.ok(mismatchOptHtml.includes('value="An (Lê)"'));
@@ -1138,23 +1113,30 @@ test('roster player catalog, exclusive select options, duplicate detection, and 
     const legacyOptHtml = buildPlayerSelectOptionsHtml(catalog, otherAssigned, 'Minh Khôi', 1);
     assert.ok(legacyOptHtml.includes('value="Minh Khôi" selected>Minh Khôi (Ngoài ĐK)</option>'));
 
-    // findDuplicateRosterPlayers catches same player across slots/teams (case-insensitive)
+    // findDuplicateRosterPlayers allows same player across multiple levels in the SAME team,
+    // while catching cross-team duplicates and same-pair duplicates
     assert.deepEqual(
         findDuplicateRosterPlayers([
-            { pair_label: 'A1', level_index: 1, player_1: 'Cường', player_2: 'Bình' },
-            { pair_label: 'B1', level_index: 1, player_1: 'cường', player_2: 'An' }
-        ]).map((d) => ({ name: d.name, slots: d.slots })),
-        [{ name: 'Cường', slots: ['A1', 'B1'] }]
-    );
-    assert.deepEqual(
-        findDuplicateRosterPlayers([
-            { pair_label: 'A1', level_index: 1, player_1: 'Cường', player_2: 'Bình' },
-            { pair_label: 'B1', level_index: 1, player_1: 'Minh Khôi', player_2: '' }
+            { team_id: 'team_a', pair_label: 'A1', level_index: 1, player_1: 'Cường', player_2: 'Bình' },
+            { team_id: 'team_a', pair_label: 'A3', level_index: 3, player_1: 'An (Nguyễn)', player_2: 'Cường' }
         ]),
         []
     );
+    assert.deepEqual(
+        findDuplicateRosterPlayers([
+            { team_id: 'team_a', pair_label: 'A1', level_index: 1, player_1: 'Cường', player_2: 'Cường' }
+        ]).map((d) => ({ name: d.name, slots: d.slots })),
+        [{ name: 'Cường', slots: ['A1 (trùng 2 vị trí trong cùng 1 cặp)'] }]
+    );
+    assert.deepEqual(
+        findDuplicateRosterPlayers([
+            { team_id: 'team_a', pair_label: 'A1', level_index: 1, player_1: 'Cường', player_2: 'Bình' },
+            { team_id: 'team_b', pair_label: 'B1', level_index: 1, player_1: 'cường', player_2: 'An' }
+        ]).map((d) => ({ name: d.name, slots: d.slots })),
+        [{ name: 'Cường', slots: ['A1', 'B1'] }]
+    );
 
-    // Admin Teams subtab UI check: concise resize form, single save button, registered dropdowns
+    // Admin Teams subtab UI check: concise resize form, single save button, Level 1 open to all levels + same-team members
     const state = createInitialDemoState();
     state.teams = state.teams.slice(0, 2);
     state.teamPairs = [
@@ -1163,7 +1145,7 @@ test('roster player catalog, exclusive select options, duplicate detection, and 
     ];
     const html = renderAdminTab(state, {
         subtab: 'teams',
-        registrations: [registrations[1], registrations[3], registrations[4]]
+        registrations: [registrations[1], registrations[2], registrations[3], registrations[4]]
     }, 'supabase');
 
     assert.ok(html.includes('>Áp dụng</button>'));
@@ -1172,13 +1154,14 @@ test('roster player catalog, exclusive select options, duplicate detection, and 
     assert.ok(html.includes('data-action="roster-player-select"'));
     assert.ok(html.includes('Legacy Player (Ngoài ĐK)'));
 
-    // On pair B1 (empty slots), 'Cường' is already assigned to A1 so must NOT appear in B1's selects
+    // On pair B1 (another team), 'Cường' (already on A1) is blocked, while unassigned Lv1 ('Bình') and Lv2 ('An (Lê)') are both selectable on Level 1!
     const b1Idx = html.indexOf('aria-label="Người chơi 1 B1"');
     assert.ok(b1Idx > -1);
     const b1EndIdx = html.indexOf('</div>', b1Idx);
     const b1Html = html.slice(b1Idx, b1EndIdx);
     assert.equal(b1Html.includes('value="Cường"'), false);
     assert.ok(b1Html.includes('value="Bình"'));
+    assert.ok(b1Html.includes('value="An"'));
 });
 
 test('persistent per-set rally history log, analytics summary, and play-by-play modal', () => {
@@ -1330,18 +1313,17 @@ test('customizable level court entry order and cross-level team pairings in auto
         selectedMatchId: tm0.id,
         expandedSubs: { [tm0Subs[0].id]: true, [tm0Subs[1].id]: true, [tm0Subs[2].id]: true }
     }, 'local');
-    assert.ok(scoresTabHtml.includes('data-action="sub-pair-select"'));
+    assert.equal(scoresTabHtml.includes('data-action="sub-pair-select"'), false);
     assert.ok(scoresTabHtml.includes('>Trận 1<'));
-    assert.equal(scoresTabHtml.includes('Cặp Team A'), false);
-    assert.ok(scoresTabHtml.includes('>Level 1</option>'));
-    assert.ok(scoresTabHtml.includes('>Level 2</option>'));
-    assert.ok(scoresTabHtml.includes('>Level 3</option>'));
+    assert.equal(scoresTabHtml.includes('data-action="apply-match-level-order"'), false);
+    assert.equal(scoresTabHtml.includes('data-action="move-sub-order"'), false);
 
     // Completed Set 1 in Trận 1 completely omits the court scorer box (only shows again if reset), while live Set 2 in Trận 1 is expanded
     assert.ok(scoresTabHtml.includes('set-editor-block set-state-completed is-set-collapsed'));
     assert.equal(scoresTabHtml.includes(`data-set-details="${tm0Subs[0].id}:0"`), false);
     assert.ok(scoresTabHtml.includes('set-editor-block set-state-live is-set-expanded'));
-    assert.ok(scoresTabHtml.includes(`class="set-player-box court-simulator-box" data-set-details="${tm0Subs[0].id}:1"`));
+    assert.ok(scoresTabHtml.includes(`class="set-player-box court-simulator-box basic-team-scorer-box" data-set-details="${tm0Subs[0].id}:1"`));
+    assert.equal(scoresTabHtml.includes('data-field="durationMinutes"'), false);
 
     // When a sub-match already has 3 sets, the '+ Thêm Set' button is hidden
     tm0Subs[0].sets = [{ a: 11, b: 6 }, { a: 8, b: 11 }, { a: 4, b: 2 }];
@@ -1353,11 +1335,10 @@ test('customizable level court entry order and cross-level team pairings in auto
     assert.equal(scores3SetsHtml.includes(`data-action="add-set" data-sub-id="${tm0Subs[0].id}"`), false);
     assert.ok(scores3SetsHtml.includes(`data-action="add-set" data-sub-id="${tm0Subs[2].id}"`));
 
-    // In Trận 3 (upcoming), neither Level 1 (LIVE in Trận 1) nor Level 2 (COMPLETED in Trận 2) is in the dropdown options
+    // In Trận 2 & Trận 3 (Group 2 & Group 3 fixed pairs), flexible partner dropdowns are hidden
     const sub3BlockStart = scoresTabHtml.indexOf(`data-sub-details="${tm0Subs[2].id}"`);
     const sub3BlockEnd = scoresTabHtml.indexOf('set-editor-block', sub3BlockStart);
     const sub3ToolbarHtml = scoresTabHtml.slice(sub3BlockStart, sub3BlockEnd);
-    assert.equal(sub3ToolbarHtml.includes('>Level 1</option>'), false);
-    assert.equal(sub3ToolbarHtml.includes('>Level 2</option>'), false);
-    assert.ok(sub3ToolbarHtml.includes('>Level 3</option>'));
+    assert.equal(sub3ToolbarHtml.includes('data-field="pairAPlayer2"'), false);
+    assert.equal(sub3ToolbarHtml.includes('data-field="pairBPlayer2"'), false);
 });

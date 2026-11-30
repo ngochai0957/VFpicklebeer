@@ -25,6 +25,7 @@ import {
     normalizeSkillLevel,
     reconcileTeamPairsDisplayNames,
     resolveCatalogPlayerValue,
+    resolveSubMatchPairPlayers,
     sanitizeRegistrationPayload,
     selectRallyRole,
     swapRallyCourtOrder,
@@ -63,7 +64,7 @@ function generateSessionMaskSeed() {
     return Math.floor(Math.random() * 999983) + 1;
 }
 
-const VALID_TABS = new Set(['standings', 'matches', 'teams', 'awards', 'rules', 'admin']);
+const VALID_TABS = new Set(['standings', 'matches', 'teams', 'rules', 'admin']);
 const VALID_ADMIN_SUBTABS = new Set(['scores', 'teams', 'schedule', 'registrations', 'settings']);
 
 function isRegisterPageMode() {
@@ -297,10 +298,26 @@ function syncRosterPlayerSelects(changedSelect = null) {
     if (changedSelect) {
         const chosenVal = resolveCatalogPlayerValue(catalog, String(changedSelect.value || '').trim());
         const chosenKey = chosenVal.toLowerCase();
+        const teamId = changedSelect.dataset.teamId;
+        const lvl = changedSelect.dataset.level;
         if (chosenKey) {
-            const conflict = selects.some((sel) => sel !== changedSelect && resolveCatalogPlayerValue(catalog, String(sel.value || '').trim()).toLowerCase() === chosenKey);
-            if (conflict) {
-                showToast(`Người chơi "${chosenVal}" đã được chọn ở vị trí khác!`, true);
+            // Block only if same player is selected in both slots of the exact same pair, OR already assigned to a different team
+            const samePairConflict = selects.some((sel) => (
+                sel !== changedSelect
+                && sel.dataset.teamId === teamId
+                && sel.dataset.level === lvl
+                && resolveCatalogPlayerValue(catalog, String(sel.value || '').trim()).toLowerCase() === chosenKey
+            ));
+            const diffTeamConflict = selects.some((sel) => (
+                sel !== changedSelect
+                && sel.dataset.teamId !== teamId
+                && resolveCatalogPlayerValue(catalog, String(sel.value || '').trim()).toLowerCase() === chosenKey
+            ));
+            if (samePairConflict) {
+                showToast(`Người chơi "${chosenVal}" đã có trong cặp này rồi!`, true);
+                changedSelect.value = '';
+            } else if (diffTeamConflict) {
+                showToast(`Người chơi "${chosenVal}" đã thuộc đội khác! (Chỉ được đánh nhiều Level trong cùng 1 đội)`, true);
                 changedSelect.value = '';
             }
         }
@@ -312,14 +329,26 @@ function syncRosterPlayerSelects(changedSelect = null) {
         const key = val.toLowerCase();
         if (key) chosenKeysAll.add(key);
 
-        const otherAssignedKeys = new Set();
+        const selTeamId = sel.dataset.teamId;
+        const selLvl = sel.dataset.level;
+        const otherAssignedMap = new Map();
         for (const other of selects) {
             if (other === sel) continue;
             const otherKey = resolveCatalogPlayerValue(catalog, String(other.value || '').trim()).toLowerCase();
-            if (otherKey) otherAssignedKeys.add(otherKey);
+            if (!otherKey) continue;
+            const otherTeamId = other.dataset.teamId;
+            const otherLvl = other.dataset.level;
+            if (otherTeamId !== selTeamId || (otherTeamId === selTeamId && otherLvl === selLvl)) {
+                otherAssignedMap.set(otherKey, '__BLOCKED__');
+            } else if (otherAssignedMap.get(otherKey) !== '__BLOCKED__') {
+                const lblInput = document.querySelector(`[data-team-id="${otherTeamId}"][data-level="${otherLvl}"][data-field="pair_label"]`);
+                const slotLbl = lblInput?.value || `L${otherLvl}`;
+                const prev = otherAssignedMap.get(otherKey);
+                otherAssignedMap.set(otherKey, prev ? `${prev}, ${slotLbl}` : slotLbl);
+            }
         }
-        const lvl = Number(sel.dataset.level) || 1;
-        sel.innerHTML = buildPlayerSelectOptionsHtml(catalog, otherAssignedKeys, val, lvl);
+        const lvl = Number(selLvl) || 1;
+        sel.innerHTML = buildPlayerSelectOptionsHtml(catalog, otherAssignedMap, val, lvl);
         sel.value = val;
     }
 
@@ -437,11 +466,6 @@ function renderHeroAndNav() {
 
     if (navEl) {
         const tab = appState.activeTab;
-        const awardsVisibility = config.awardsVisibility || 'public';
-        const awardsAdminBadge = appState.isAdmin && awardsVisibility !== 'public'
-            ? ` <span>${awardsVisibility === 'hidden' ? '🔒' : '🕶'}</span>`
-            : '';
-        const awardsTabHtml = `<button type="button" class="nav-tab ${tab === 'awards' ? 'active' : ''}" data-action="switch-tab" data-tab="awards">Thống Kê${awardsAdminBadge}</button>`;
         const adminTabHtml = appState.isAdmin
             ? `<button type="button" class="nav-tab admin-tab ${tab === 'admin' ? 'active' : ''}" data-action="switch-tab" data-tab="admin">${ICONS.sliders} Quản trị</button>`
             : '';
@@ -478,7 +502,6 @@ function renderHeroAndNav() {
                         <button type="button" class="nav-tab ${tab === 'teams' ? 'active' : ''}" data-action="switch-tab" data-tab="teams">
                             Đội Hình
                         </button>
-                        ${awardsTabHtml}
                         <button type="button" class="nav-tab ${tab === 'rules' ? 'active' : ''}" data-action="switch-tab" data-tab="rules">
                             Thể Thức
                         </button>
@@ -523,7 +546,7 @@ function renderHeroAndNav() {
                         <span class="team-code-dot sm" style="background:${escapeHtml(row.team.color)}">${escapeHtml(row.team.code)}</span>
                         <span class="pulse-team-name">${escapeHtml(row.team.name)}</span>
                     </div>
-                    <span class="pulse-team-stat tabular">${row.teamMatchWins} TM · ${row.subMatchWins} trận (${diffStr})</span>
+                    <span class="pulse-team-stat tabular">${row.leaguePoints}đ (${row.teamMatchWins}W) · ${row.subMatchWins} trận (${diffStr})</span>
                 </div>
             `;
         }).join('');
@@ -550,7 +573,6 @@ function renderHeroAndNav() {
                     <div class="hero-pulse-card">
                         <div class="pulse-card-head">
                             <span>Tổng quan giải đấu</span>
-                            <button type="button" class="link-btn" data-action="switch-tab" data-tab="awards">Xem chi tiết &rarr;</button>
                         </div>
 
                         <div class="pulse-podium-list">
@@ -633,12 +655,11 @@ function renderMainContent() {
         : '';
 
     let tabHtml = '';
-    if (appState.activeTab === 'standings') tabHtml = '';
+    if (appState.activeTab === 'standings') {
+        tabHtml = renderStandingsTab(state, appState.isAdmin, appState.sessionMaskSeed, { includePlayoff: false });
+    }
     else if (appState.activeTab === 'matches') tabHtml = renderMatchesTab(state, appState.filters, appState.isAdmin);
     else if (appState.activeTab === 'teams') tabHtml = renderTeamsTab(state, appState.teamsQuery);
-    else if (appState.activeTab === 'awards') {
-        tabHtml = `${renderAwardsVisibilityBar(state, appState.isAdmin)}${renderStandingsTab(state, appState.isAdmin, appState.sessionMaskSeed, { includePlayoff: false })}${renderAwardsTab(state, appState.awardsFilters, appState.isAdmin, appState.sessionMaskSeed, { includeVisibilityBar: false })}`;
-    }
     else if (appState.activeTab === 'rules') tabHtml = renderRulesTab(state);
 
     const contentHtml = `${liveBanner}${tabHtml}`;
@@ -792,11 +813,23 @@ async function applySubMatchQueueStatus(subId, nextStatus) {
         ? { ...sm.format_override }
         : {};
     let dbStatus = nextStatus;
+    const nowIso = new Date().toISOString();
     if (nextStatus === 'ready') {
         dbStatus = 'upcoming';
         nextOverride.queueState = 'ready';
     } else {
         delete nextOverride.queueState;
+    }
+    if (nextStatus === 'live' && !nextOverride.startedAt) {
+        nextOverride.startedAt = nowIso;
+    }
+    if (nextStatus === 'completed') {
+        if (!nextOverride.startedAt) nextOverride.startedAt = nowIso;
+        if (!nextOverride.completedAt) nextOverride.completedAt = nowIso;
+    }
+    if (nextStatus === 'upcoming') {
+        delete nextOverride.startedAt;
+        delete nextOverride.completedAt;
     }
     const cleanOverride = Object.keys(nextOverride).length > 0 ? nextOverride : null;
     sm.status = dbStatus;
@@ -886,14 +919,33 @@ function syncSubMatchLifecycle(sm) {
     const config = normalizeConfig(appState.data?.tournament?.config);
     const ev = evaluateSubMatch({ ...sm, status: 'live' }, config);
     const hasAnyScore = sets.some((s) => (Number(s.a) || 0) > 0 || (Number(s.b) || 0) > 0);
+    const nowIso = new Date().toISOString();
+    const nextOv = (sm.format_override && typeof sm.format_override === 'object')
+        ? { ...sm.format_override }
+        : {};
+
+    if (hasAnyScore) {
+        if (!nextOv.startedAt) {
+            nextOv.startedAt = nowIso;
+        }
+        nextOv.lastScoredAt = nowIso;
+    }
     if (ev.winner) {
         sm.status = 'completed';
+        if (!nextOv.completedAt) {
+            nextOv.completedAt = nowIso;
+        }
     } else if (hasAnyScore) {
         sm.status = 'live';
+        delete nextOv.completedAt;
     } else {
         sm.status = 'upcoming';
+        delete nextOv.startedAt;
+        delete nextOv.lastScoredAt;
+        delete nextOv.completedAt;
     }
-    clearSubMatchQueueState(sm);
+    delete nextOv.queueState;
+    sm.format_override = Object.keys(nextOv).length > 0 ? nextOv : null;
 
     if (hasAnyScore) {
         const parentTm = (appState.data.teamMatches || []).find((m) => m.id === sm.team_match_id);
@@ -906,9 +958,15 @@ function syncSubMatchLifecycle(sm) {
 
 function getSubMatchPairObjects(sm) {
     const pairs = appState.data?.teamPairs || [];
+    const tm = (appState.data?.teamMatches || []).find((m) => m.id === sm?.team_match_id);
+    const subLvl = Number(sm?.level_index) || 1;
+    const basePairA = (tm ? pairs.find((p) => p.team_id === tm.team_a_id && Number(p.level_index) === subLvl) : null)
+        || (sm?.pair_a_id ? pairs.find((p) => p.id === sm.pair_a_id) || null : null);
+    const basePairB = (tm ? pairs.find((p) => p.team_id === tm.team_b_id && Number(p.level_index) === subLvl) : null)
+        || (sm?.pair_b_id ? pairs.find((p) => p.id === sm.pair_b_id) || null : null);
     return {
-        pairA: sm?.pair_a_id ? pairs.find((p) => p.id === sm.pair_a_id) || null : null,
-        pairB: sm?.pair_b_id ? pairs.find((p) => p.id === sm.pair_b_id) || null : null
+        pairA: resolveSubMatchPairPlayers(sm, basePairA, 'a'),
+        pairB: resolveSubMatchPairPlayers(sm, basePairB, 'b')
     };
 }
 
@@ -941,7 +999,8 @@ function pushRallyUndoSnapshot(subId, setIdx, statsRow, setsRow, rallyState, ral
         statRow: cloneStatRow(statsRow),
         setScore: { a: Number(setsRow?.a) || 0, b: Number(setsRow?.b) || 0 },
         rally: { ...rallyState },
-        prevLogs: Array.isArray(rallyLogsArr) ? [...rallyLogsArr] : []
+        prevLogs: Array.isArray(rallyLogsArr) ? [...rallyLogsArr] : [],
+        courtFlipped: Boolean(appState.adminState.courtFlippedBySet?.[key])
     });
     if (stack.length > 50) stack.shift();
     appState.adminState.rallyUndoBySet[key] = stack;
@@ -956,6 +1015,31 @@ function commitSetStatsAndScore(sm, setIdx, setStats, sets, setRallyLogs = null)
         nextOverride.setRallyLogs = setRallyLogs;
     }
     sm.format_override = nextOverride;
+    sm.sets = sets;
+    syncSubMatchLifecycle(sm);
+    queueSubMatchSave(sm.id);
+    renderAll();
+}
+
+function updateBasicSetScore(subId, setIdx, side, nextRawScore) {
+    if (!appState.isAdmin || !appState.data) return;
+    const sm = appState.data.subMatches.find((x) => x.id === subId);
+    if (!sm) return;
+    const sets = Array.isArray(sm.sets) ? sm.sets.map((s) => ({ a: Number(s.a) || 0, b: Number(s.b) || 0 })) : [{ a: 0, b: 0 }];
+    if (!sets[setIdx]) return;
+
+    const sideKey = side === 'b' ? 'b' : 'a';
+    const prevMax = Math.max(sets[setIdx].a, sets[setIdx].b);
+    const clamped = Math.max(0, Math.min(99, Math.floor(Number(nextRawScore) || 0)));
+    sets[setIdx][sideKey] = clamped;
+    const nextMax = Math.max(sets[setIdx].a, sets[setIdx].b);
+
+    const config = normalizeConfig(appState.data.tournament?.config);
+    const switchPt = Math.max(0, Number(config.switchCourtAtPoint) || 0);
+    if (switchPt > 0 && prevMax < switchPt && nextMax >= switchPt) {
+        showToast(`🔄 Một bên đã đạt ${switchPt} điểm — Đổi sân!`);
+    }
+
     sm.sets = sets;
     syncSubMatchLifecycle(sm);
     queueSubMatchSave(sm.id);
@@ -993,6 +1077,17 @@ function applyRallyOutcome(subId, setIdx, outcome) {
         setRallyLogs[setIdx] = [...setRallyLogs[setIdx], logEntry];
     }
 
+    const prevMax = Math.max(Number(sets[setIdx]?.a) || 0, Number(sets[setIdx]?.b) || 0);
+    const nextMax = Math.max(Number(result.setScore?.a) || 0, Number(result.setScore?.b) || 0);
+    const config = normalizeConfig(appState.data.tournament?.config);
+    const switchPt = Math.max(0, Number(config.switchCourtAtPoint) || 0);
+    if (switchPt > 0 && prevMax < switchPt && nextMax >= switchPt) {
+        const key = `${subId}:${setIdx}`;
+        if (!appState.adminState.courtFlippedBySet) appState.adminState.courtFlippedBySet = {};
+        appState.adminState.courtFlippedBySet[key] = !appState.adminState.courtFlippedBySet[key];
+        showToast(`🔄 Một bên đã đạt ${switchPt} điểm — Đã tự động đổi sân!`);
+    }
+
     setStats[setIdx] = result.statRow;
     sets[setIdx] = result.setScore;
     setSetRallyState(subId, setIdx, result.rally);
@@ -1025,6 +1120,9 @@ function resetSetStats(subId, setIdx) {
     if (appState.adminState.expandedSets) {
         appState.adminState.expandedSets[`${subId}:${setIdx}`] = true;
     }
+    if (appState.adminState.courtFlippedBySet) {
+        appState.adminState.courtFlippedBySet[`${subId}:${setIdx}`] = false;
+    }
     setSetRallyState(subId, setIdx, normalizeRallyState(null, pairA, pairB));
     commitSetStatsAndScore(sm, setIdx, setStats, sets, setRallyLogs);
 }
@@ -1052,6 +1150,10 @@ function undoLastRallyOutcome(subId, setIdx) {
         setRallyLogs[setIdx] = setRallyLogs[setIdx].slice(0, -1);
     }
 
+    if (typeof snap.courtFlipped === 'boolean') {
+        if (!appState.adminState.courtFlippedBySet) appState.adminState.courtFlippedBySet = {};
+        appState.adminState.courtFlippedBySet[key] = snap.courtFlipped;
+    }
     const { pairA, pairB } = getSubMatchPairObjects(sm);
     setSetRallyState(subId, setIdx, normalizeRallyState(snap.rally, pairA, pairB));
     commitSetStatsAndScore(sm, setIdx, setStats, sets, setRallyLogs);
@@ -1352,6 +1454,39 @@ async function handleAction(action, el, event) {
         return;
     }
 
+    if (action === 'apply-match-level-order') {
+        if (!appState.isAdmin || !appState.data) return;
+        const matchId = el.dataset.matchId;
+        const rawOrder = el.dataset.order || '3-2-1';
+        const tm = appState.data.teamMatches.find((m) => m.id === matchId);
+        if (!tm) return;
+        const config = normalizeConfig(appState.data.tournament?.config);
+        const orderArr = normalizeLevelOrder(rawOrder, config.levelsCount);
+        const pairs = appState.data.teamPairs || [];
+        const evalTm = evaluateTeamMatch(tm, appState.data.subMatches, config);
+        const sortedSubs = [...evalTm.subMatches].sort((a, b) => {
+            const idxA = orderArr.indexOf(Number(a.level_index) || 1);
+            const idxB = orderArr.indexOf(Number(b.level_index) || 1);
+            return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+        });
+        // Ensure each sub-match is strictly head-to-head by its level_index
+        for (const subItem of sortedSubs) {
+            const realSm = appState.data.subMatches.find((x) => x.id === subItem.id);
+            if (!realSm) continue;
+            const lvl = Number(realSm.level_index) || 1;
+            const h2hA = pairs.find((p) => p.team_id === tm.team_a_id && Number(p.level_index) === lvl);
+            const h2hB = pairs.find((p) => p.team_id === tm.team_b_id && Number(p.level_index) === lvl);
+            if (h2hA) realSm.pair_a_id = h2hA.id;
+            if (h2hB) realSm.pair_b_id = h2hB.id;
+            if (realSm.format_override) {
+                delete realSm.format_override.levelA;
+                delete realSm.format_override.levelB;
+            }
+        }
+        await persistSubMatchOrders(sortedSubs, `Đã sắp thứ tự lượt thi đấu cố định Head-to-Head: ${orderArr.map((l) => `Group ${l}`).join(' → ')}!`);
+        return;
+    }
+
     if (action === 'move-sub-order') {
         if (!appState.isAdmin || !appState.data) return;
         const subId = el.dataset.subId;
@@ -1484,6 +1619,19 @@ async function handleAction(action, el, event) {
     if (action === 'history-sort' && appState.modal?.type === 'set-history') {
         appState.modal.sortDesc = !appState.modal.sortDesc;
         renderModal();
+        return;
+    }
+
+    if (action === 'step-set-score') {
+        if (!appState.isAdmin || !appState.data) return;
+        const subId = el.dataset.subId;
+        const setIdx = Number(el.dataset.setIdx);
+        const side = el.dataset.side === 'b' ? 'b' : 'a';
+        const delta = Number(el.dataset.delta) || 0;
+        const sm = appState.data.subMatches.find((x) => x.id === subId);
+        if (!sm || !Array.isArray(sm.sets) || !sm.sets[setIdx]) return;
+        const curVal = Number(sm.sets[setIdx][side]) || 0;
+        updateBasicSetScore(subId, setIdx, side, curVal + delta);
         return;
     }
 
@@ -1769,6 +1917,17 @@ document.addEventListener('change', async (event) => {
         return;
     }
 
+    if (action === 'set-score-input') {
+        if (!appState.isAdmin) return;
+        updateBasicSetScore(
+            target.dataset.subId,
+            Number(target.dataset.setIdx),
+            target.dataset.side === 'b' ? 'b' : 'a',
+            target.value
+        );
+        return;
+    }
+
     if (action === 'sub-status') {
         if (!appState.isAdmin) return;
         await applySubMatchQueueStatus(target.dataset.subId, target.value);
@@ -1807,8 +1966,18 @@ document.addEventListener('change', async (event) => {
     if (action === 'sub-override-field') {
         if (!appState.isAdmin) return;
         const field = target.dataset.field;
-        if (!['court', 'scheduledTime'].includes(field)) return;
-        await updateSubMatchOverrideFields(target.dataset.subId, { [field]: target.value });
+        if (!['court', 'scheduledTime', 'durationMinutes', 'pairAPlayer2', 'pairBPlayer2'].includes(field)) return;
+        const val = field === 'durationMinutes'
+            ? (Number(target.value) > 0 ? Number(target.value) : '')
+            : target.value;
+        const toastMsg = field === 'durationMinutes'
+            ? 'Đã cập nhật thời gian thi đấu của trận!'
+            : (field === 'pairAPlayer2' || field === 'pairBPlayer2' ? 'Đã cập nhật Partner linh hoạt cho trận đấu!' : '');
+        await updateSubMatchOverrideFields(
+            target.dataset.subId,
+            { [field]: val },
+            toastMsg
+        );
         return;
     }
 
@@ -2297,7 +2466,8 @@ document.addEventListener('submit', async (event) => {
                     ...currentCfg,
                     bestOf: Number(fd.get('bestOf')) || 3,
                     pointsPerSet: Math.max(1, Number(fd.get('pointsPerSet')) || 11),
-                    pointCap: Math.max(0, Number(fd.get('pointCap')) || 0),
+                    pointCap: fd.get('pointCap') !== null && fd.get('pointCap') !== '' ? Math.max(0, Number(fd.get('pointCap'))) : 15,
+                    switchCourtAtPoint: fd.get('switchCourtAtPoint') !== null && fd.get('switchCourtAtPoint') !== '' ? Math.max(0, Number(fd.get('switchCourtAtPoint'))) : 6,
                     winByTwo: fd.get('winByTwo') === 'on',
                     awardsVisibility: String(fd.get('awardsVisibility') || currentCfg.awardsVisibility || 'public'),
                     awardsTopLimit: fd.has('awardsTopLimit') ? Number(fd.get('awardsTopLimit')) : currentCfg.awardsTopLimit,

@@ -6,6 +6,7 @@ import {
     escapeHtml,
     evaluateSubMatch,
     evaluateTeamMatch,
+    formatMatchDuration,
     formatScheduleRaw,
     getLevelOrderPresets,
     getSkillLevelRank,
@@ -20,6 +21,7 @@ import {
     parseScheduleValue,
     resolveCatalogPlayerValue,
     resolveSubMatchDivisionLabel,
+    resolveSubMatchPairPlayers,
     summarizeRegistrations
 } from './tournament-engine.js';
 
@@ -288,10 +290,21 @@ function renderScoreOperatorSubtab(state, adminState) {
     }).join('');
 
     const totalSubs = evalTm.subMatches.length;
+    const allTeamAPairs = (state.teamPairs || [])
+        .filter((p) => p.team_id === match.team_a_id)
+        .sort((a, b) => a.level_index - b.level_index);
+    const allTeamBPairs = (state.teamPairs || [])
+        .filter((p) => p.team_id === match.team_b_id)
+        .sort((a, b) => a.level_index - b.level_index);
     const subCardsHtml = evalTm.subMatches.map((sm, idx) => {
-        const pairA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
-        const pairB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
-        const levelName = resolveSubMatchDivisionLabel(sm, config, pairA, pairB);
+        const subLvl = Number(sm.level_index) || 1;
+        const basePairA = allTeamAPairs.find((p) => Number(p.level_index) === subLvl)
+            || (sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null);
+        const basePairB = allTeamBPairs.find((p) => Number(p.level_index) === subLvl)
+            || (sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null);
+        const pairA = resolveSubMatchPairPlayers(sm, basePairA, 'a');
+        const pairB = resolveSubMatchPairPlayers(sm, basePairB, 'b');
+        const levelName = config.levelNames[subLvl - 1] || `Level ${subLvl}`;
         const ev = sm.eval;
         const sets = Array.isArray(sm.sets) && sm.sets.length > 0 ? sm.sets : [{ a: 0, b: 0 }];
         const setStats = normalizeSetPlayerStats(sm.format_override?.setPlayerStats, sets.length);
@@ -300,22 +313,10 @@ function renderScoreOperatorSubtab(state, adminState) {
         const currentPts = sm.format_override?.pointsPerSet ? String(sm.format_override.pointsPerSet) : 'default';
         const hasCustomOrder = getSubMatchDisplayOrder(sm) !== null;
 
-        const pairAText = pairA
-            ? `${pairA.pair_label} (${pairA.player_1}${pairA.player_2 ? ` / ${pairA.player_2}` : ''})`
-            : `${teamA?.code || 'A'}${sm.level_index}`;
-        const pairBText = pairB
-            ? `${pairB.pair_label} (${pairB.player_1}${pairB.player_2 ? ` / ${pairB.player_2}` : ''})`
-            : `${teamB?.code || 'B'}${sm.level_index}`;
-
-        const sideAMeta = [
-            [pairA?.player_1 || `${pairA?.pair_label || 'A'} · Người chơi 1`, 'a1'],
-            ...(pairA?.player_2 ? [[pairA.player_2, 'a2']] : [])
-        ];
-        const sideBMeta = [
-            [pairB?.player_1 || `${pairB?.pair_label || 'B'} · Người chơi 1`, 'b1'],
-            ...(pairB?.player_2 ? [[pairB.player_2, 'b2']] : [])
-        ];
-
+        const pairACode = pairA?.pair_label || `${teamA?.code || 'A'}${sm.level_index}`;
+        const pairBCode = pairB?.pair_label || `${teamB?.code || 'B'}${sm.level_index}`;
+        const pairANames = pairA ? `${pairA.player_1}${pairA.player_2 ? ` / ${pairA.player_2}` : ' / ? (Linh hoạt)'}` : pairACode;
+        const pairBNames = pairB ? `${pairB.player_1}${pairB.player_2 ? ` / ${pairB.player_2}` : ' / ? (Linh hoạt)'}` : pairBCode;
         const firstUnfinishedSetIdx = sets.findIndex((_, i) => !ev.sets[i]?.winner);
         const subStatus = ev.effectiveStatus || sm.status || 'upcoming';
 
@@ -332,30 +333,13 @@ function renderScoreOperatorSubtab(state, adminState) {
                 ? `<span class="tag tag-status-live"><span class="pulse-dot"></span>Set ${setIdx + 1}</span>`
                 : `<span class="tag tag-status-muted">Set ${setIdx + 1}</span>`;
 
-            const rowStats = setStats[setIdx];
             const setLogCount = (setRallyLogs[setIdx] || []).length;
             const rallyKey = `${sm.id}:${setIdx}`;
-            const rallyState = normalizeRallyState(adminState.rallyBySet?.[rallyKey], pairA, pairB);
-            const undoCount = Array.isArray(adminState.rallyUndoBySet?.[rallyKey])
-                ? adminState.rallyUndoBySet[rallyKey].length
-                : 0;
-            const playerLabelBySlot = new Map([...sideAMeta, ...sideBMeta].map(([lbl, slot]) => [slot, lbl]));
-            const serverHasPartner = rallyState.serverSlot.startsWith('a') ? sideAMeta.length > 1 : sideBMeta.length > 1;
-            const nextFaultLabel = rallyState.serveTurn === 1 && serverHasPartner ? '→ Phát 2' : '→ Đổi giao';
-            const oppOrderArr = rallyState.serverSlot.startsWith('a') ? rallyState.orderB : rallyState.orderA;
-            const serverIsSideA = rallyState.serverSlot.startsWith('a');
             const teamAColor = teamA?.color || '#2563EB';
             const teamBColor = teamB?.color || '#0E7C5B';
 
             const scoreAVal = Number(s.a) || 0;
             const scoreBVal = Number(s.b) || 0;
-            const servingScoreVal = serverIsSideA ? scoreAVal : scoreBVal;
-            const receivingScoreVal = serverIsSideA ? scoreBVal : scoreAVal;
-            const servingPairCode = serverIsSideA ? (pairA?.pair_label || 'A') : (pairB?.pair_label || 'B');
-            const receivingPairCode = serverIsSideA ? (pairB?.pair_label || 'B') : (pairA?.pair_label || 'A');
-            const serverPlayerName = playerLabelBySlot.get(rallyState.serverSlot) || rallyState.serverSlot.toUpperCase();
-            const receiverPlayerName = playerLabelBySlot.get(rallyState.receiverSlot) || rallyState.receiverSlot.toUpperCase();
-            const ppaCallString = `${servingScoreVal} - ${receivingScoreVal} - ${rallyState.serveTurn}`;
 
             const leftBoardBadge = setWinner === 'A'
                 ? '<span class="set-auto-badge win">WIN</span>'
@@ -368,13 +352,8 @@ function renderScoreOperatorSubtab(state, adminState) {
                         : '<span class="set-auto-badge waiting">CHỜ ĐẤU</span>')
                     : '<span class="set-board-slot-spacer" aria-hidden="true"></span>');
 
-            const isCourtFlipped = Boolean(adminState?.courtFlippedBySet?.[rallyKey]);
-            const sideAPos = isCourtFlipped ? 'bottom' : 'top';
-            const sideBPos = isCourtFlipped ? 'top' : 'bottom';
-            const sideAHtml = buildPlayerStatSideHtml(sm.id, setIdx, sideAMeta, rowStats, teamAColor, `Cặp ${pairA?.pair_label || 'A'}`, rallyState, 'a', nextFaultLabel, sideAPos);
-            const sideBHtml = buildPlayerStatSideHtml(sm.id, setIdx, sideBMeta, rowStats, teamBColor, `Cặp ${pairB?.pair_label || 'B'}`, rallyState, 'b', nextFaultLabel, sideBPos);
-            const topHalfHtml = isCourtFlipped ? sideBHtml : sideAHtml;
-            const bottomHalfHtml = isCourtFlipped ? sideAHtml : sideBHtml;
+            const switchPt = Math.max(0, Number(config.switchCourtAtPoint) || 0);
+            const hasReachedSwitchPt = switchPt > 0 && Math.max(scoreAVal, scoreBVal) >= switchPt;
 
             const setExpandOverride = adminState?.expandedSets?.[rallyKey];
             const isSetExpanded = isSetCompleted
@@ -392,13 +371,13 @@ function renderScoreOperatorSubtab(state, adminState) {
                     <div class="set-editor-row set-sticky-scorebar">
                         <div class="set-sticky-meta">
                             ${winBadge}
-                            <button type="button" class="set-detail-btn ${setLogCount > 0 ? 'has-logs' : ''}" data-action="view-set-history" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Xem lịch sử chi tiết từng lượt thi đấu Set ${setIdx + 1}">Chi tiết${setLogCount > 0 ? ` (${setLogCount})` : ''}</button>
+                            ${setLogCount > 0 ? `<button type="button" class="set-detail-btn has-logs" data-action="view-set-history" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Xem lịch sử chi tiết từng lượt thi đấu Set ${setIdx + 1}">Chi tiết (${setLogCount})</button>` : ''}
                         </div>
 
                         <div class="set-readonly-board" ${toggleBoardAttrs}>
                             <div class="set-board-side side-a">
                                 ${leftBoardBadge}
-                                <span class="set-team-tag ${setWinner === 'A' ? 'is-set-winner' : ''}" style="color:${escapeHtml(teamA?.color || '#2563EB')};">${escapeHtml(pairA?.pair_label || 'A')}</span>
+                                <span class="set-team-tag ${setWinner === 'A' ? 'is-set-winner' : ''}" style="color:${escapeHtml(teamAColor)};">${escapeHtml(pairACode)}</span>
                             </div>
                             <div class="set-board-center">
                                 <span class="set-score-pill tabular ${setWinner === 'A' ? 'is-set-winner' : ''}">${scoreAVal}</span>
@@ -406,13 +385,13 @@ function renderScoreOperatorSubtab(state, adminState) {
                                 <span class="set-score-pill tabular ${setWinner === 'B' ? 'is-set-winner' : ''}">${scoreBVal}</span>
                             </div>
                             <div class="set-board-side side-b">
-                                <span class="set-team-tag ${setWinner === 'B' ? 'is-set-winner' : ''}" style="color:${escapeHtml(teamB?.color || '#7C3AED')};">${escapeHtml(pairB?.pair_label || 'B')}</span>
+                                <span class="set-team-tag ${setWinner === 'B' ? 'is-set-winner' : ''}" style="color:${escapeHtml(teamBColor)};">${escapeHtml(pairBCode)}</span>
                                 ${rightBoardBadge}
                             </div>
                         </div>
 
                         <div class="set-sticky-actions">
-                            <button type="button" class="btn btn-secondary btn-sm" data-action="reset-set-stats" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Đặt lại điểm Set và thống kê cá nhân Set này về 0">Đặt lại Set</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-action="reset-set-stats" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Đặt lại điểm Set này về 0">Đặt lại Set</button>
                             ${sets.length > 1
                     ? `<button type="button" class="btn btn-danger btn-sm" data-action="remove-set" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}">Xóa Set</button>`
                     : ''
@@ -427,34 +406,36 @@ function renderScoreOperatorSubtab(state, adminState) {
                     </div>
 
                     ${!isSetCompleted ? `
-                    <div class="set-player-box court-simulator-box${isSetExpanded ? '' : ' hidden'}" data-set-details="${escapeHtml(rallyKey)}">
-                        <div class="ppa-call-bar">
-                            <div class="ppa-call-main">
-                                <span class="ppa-call-kicker">PPA</span>
-                                <strong class="ppa-call-numbers tabular" title="Gọi điểm chuẩn PPA: Điểm đội phát (${escapeHtml(servingPairCode)}) - Điểm đội đỡ (${escapeHtml(receivingPairCode)}) - Lượt phát (${rallyState.serveTurn})">${ppaCallString}</strong>
-                                <span class="ppa-call-sub" title="Phát: ${escapeHtml(serverPlayerName)} → Đỡ: ${escapeHtml(receiverPlayerName)}">${escapeHtml(servingPairCode)} &rarr; ${escapeHtml(receivingPairCode)}</span>
-                            </div>
-
-                            <div class="serve-turn-pills" role="group" aria-label="Lượt phát bóng">
-                                <button type="button" class="serve-turn-btn ${rallyState.serveTurn === 1 ? 'active' : ''}" data-action="set-serve-turn" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-turn="1">Phát 1</button>
-                                <button type="button" class="serve-turn-btn ${rallyState.serveTurn === 2 ? 'active' : ''}" data-action="set-serve-turn" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-turn="2" ${!serverHasPartner ? 'disabled' : ''}>Phát 2</button>
-                            </div>
+                    <div class="set-player-box court-simulator-box basic-team-scorer-box${isSetExpanded ? '' : ' hidden'}" data-set-details="${escapeHtml(rallyKey)}">
+                        ${hasReachedSwitchPt ? `
+                        <div class="basic-switch-court-banner">
+                            <span>🔄 Đã chạm ${switchPt} điểm — Đổi sân</span>
                         </div>
-
-                        <div class="court-arena set-player-cols">
-                            ${topHalfHtml}
-                            <div class="court-net-divider" aria-label="Lưới sân đấu">
-                                <span class="court-net-line"></span>
-                                <span class="court-net-label">LƯỚI SÂN ĐẤU</span>
-                                <button type="button" class="btn-swap-sides" data-action="swap-court-sides" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Đổi sân Trên ↔ Dưới cho 2 đội trong Set này">⇅ Đổi sân</button>
-                                <span class="court-net-line"></span>
+                        ` : ''}
+                        <div class="basic-team-score-grid">
+                            <div class="basic-team-score-card" style="--side-color:${escapeHtml(teamAColor)};">
+                                <div class="basic-team-score-head">
+                                    <span class="scorer-pair-code" style="background:${escapeHtml(teamAColor)}">${escapeHtml(pairACode)}</span>
+                                    <span class="basic-team-score-names">${escapeHtml(pairANames)}</span>
+                                </div>
+                                <div class="basic-team-score-controls">
+                                    <button type="button" class="btn-step basic-score-step-btn" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" data-delta="-1" ${scoreAVal <= 0 ? 'disabled' : ''} aria-label="Giảm điểm ${escapeHtml(pairACode)}">&minus;</button>
+                                    <input type="number" min="0" max="99" class="form-input score-num-input basic-score-input tabular" data-action="set-score-input" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" value="${scoreAVal}" aria-label="Điểm Set ${setIdx + 1} ${escapeHtml(pairACode)}">
+                                    <button type="button" class="btn-step basic-score-step-btn is-plus" style="background:${escapeHtml(teamAColor)};color:#fff;border-color:${escapeHtml(teamAColor)};" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="a" data-delta="1" aria-label="Tăng điểm ${escapeHtml(pairACode)}">+1</button>
+                                </div>
                             </div>
-                            ${bottomHalfHtml}
-                        </div>
 
-                        <div class="court-bottom-actions">
-                            <button type="button" class="btn-rally btn-rally-fault" data-action="rally-outcome" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-outcome="serve-fault" title="Phát hỏng hoặc tấn công thất bại: không trừ điểm, chỉ chuyển lượt (${nextFaultLabel})">✕ Phát hỏng (${escapeHtml(nextFaultLabel)})</button>
-                            <button type="button" class="btn-rally btn-rally-undo" data-action="undo-rally-outcome" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" ${undoCount === 0 ? 'disabled' : ''} title="Hoàn tác pha bóng vừa bấm gần nhất trong Set này">↶ Hoàn tác${undoCount > 0 ? ` (${undoCount})` : ''}</button>
+                            <div class="basic-team-score-card" style="--side-color:${escapeHtml(teamBColor)};">
+                                <div class="basic-team-score-head">
+                                    <span class="scorer-pair-code" style="background:${escapeHtml(teamBColor)}">${escapeHtml(pairBCode)}</span>
+                                    <span class="basic-team-score-names">${escapeHtml(pairBNames)}</span>
+                                </div>
+                                <div class="basic-team-score-controls">
+                                    <button type="button" class="btn-step basic-score-step-btn" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" data-delta="-1" ${scoreBVal <= 0 ? 'disabled' : ''} aria-label="Giảm điểm ${escapeHtml(pairBCode)}">&minus;</button>
+                                    <input type="number" min="0" max="99" class="form-input score-num-input basic-score-input tabular" data-action="set-score-input" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" value="${scoreBVal}" aria-label="Điểm Set ${setIdx + 1} ${escapeHtml(pairBCode)}">
+                                    <button type="button" class="btn-step basic-score-step-btn is-plus" style="background:${escapeHtml(teamBColor)};color:#fff;border-color:${escapeHtml(teamBColor)};" data-action="step-set-score" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" data-side="b" data-delta="1" aria-label="Tăng điểm ${escapeHtml(pairBCode)}">+1</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     ` : ''}
@@ -462,51 +443,10 @@ function renderScoreOperatorSubtab(state, adminState) {
             `;
         }).join('');
 
-        const teamAPairs = (state.teamPairs || [])
-            .filter((p) => p.team_id === match.team_a_id)
-            .sort((a, b) => a.level_index - b.level_index);
-        const teamBPairs = (state.teamPairs || [])
-            .filter((p) => p.team_id === match.team_b_id)
-            .sort((a, b) => a.level_index - b.level_index);
-        const isSubLocked = (s) => {
-            const st = s?.eval?.effectiveStatus || s?.status || 'upcoming';
-            return st === 'live' || st === 'completed' || Boolean(s?.eval?.isDecided);
-        };
-        const lockedPairAIds = new Set(
-            evalTm.subMatches
-                .filter((other) => other.id !== sm.id && isSubLocked(other))
-                .map((other) => other.pair_a_id)
-                .filter(Boolean)
-        );
-        const lockedPairBIds = new Set(
-            evalTm.subMatches
-                .filter((other) => other.id !== sm.id && isSubLocked(other))
-                .map((other) => other.pair_b_id)
-                .filter(Boolean)
-        );
-        const isCurrentSubLocked = subStatus === 'live' || subStatus === 'completed' || Boolean(ev.isDecided);
-        const pairAOptionsHtml = teamAPairs
-            .filter((p) => p.id === sm.pair_a_id || (!isCurrentSubLocked && !lockedPairAIds.has(p.id)))
-            .map((p) => {
-                const pLvlName = config.levelNames[p.level_index - 1] || `Level ${p.level_index}`;
-                const isSel = p.id === sm.pair_a_id;
-                return `<option value="${escapeHtml(p.id)}" ${isSel ? 'selected' : ''}>${escapeHtml(pLvlName)}</option>`;
-            }).join('');
-        const pairBOptionsHtml = teamBPairs
-            .filter((p) => p.id === sm.pair_b_id || (!isCurrentSubLocked && !lockedPairBIds.has(p.id)))
-            .map((p) => {
-                const pLvlName = config.levelNames[p.level_index - 1] || `Level ${p.level_index}`;
-                const isSel = p.id === sm.pair_b_id;
-                return `<option value="${escapeHtml(p.id)}" ${isSel ? 'selected' : ''}>${escapeHtml(pLvlName)}</option>`;
-            }).join('');
         const ovCourt = String(sm.format_override?.court || '').trim();
         const ovTime = String(sm.format_override?.scheduledTime || '').trim();
+        const autoDurationLabel = ev.durationSeconds ? formatMatchDuration(ev.durationSeconds) : '';
         const tmSchedForPlaceholder = parseScheduleValue(match.scheduled_time);
-
-        const pairACode = pairA?.pair_label || `${teamA?.code || 'A'}${sm.level_index}`;
-        const pairBCode = pairB?.pair_label || `${teamB?.code || 'B'}${sm.level_index}`;
-        const pairANames = pairA ? `${pairA.player_1}${pairA.player_2 ? ` / ${pairA.player_2}` : ''}` : pairACode;
-        const pairBNames = pairB ? `${pairB.player_1}${pairB.player_2 ? ` / ${pairB.player_2}` : ''}` : pairBCode;
         const lvlTier = Math.max(1, Math.min(4, Number(sm.level_index) || 1));
         const hasStartedSub = subStatus === 'live'
             || subStatus === 'completed'
@@ -529,10 +469,6 @@ function renderScoreOperatorSubtab(state, adminState) {
                 <div class="scorer-sub-toprow">
                     <div class="scorer-sub-idgroup">
                         <span class="scorer-num-badge ${hasCustomOrder ? 'is-custom' : ''}">Trận ${idx + 1}</span>
-                        <div class="scorer-order-btns">
-                            <button type="button" class="btn-step sm" data-action="move-sub-order" data-sub-id="${escapeHtml(sm.id)}" data-dir="up" ${idx === 0 ? 'disabled' : ''} title="Đưa cặp này lên trước" aria-label="Đưa lên">&#8593;</button>
-                            <button type="button" class="btn-step sm" data-action="move-sub-order" data-sub-id="${escapeHtml(sm.id)}" data-dir="down" ${idx === totalSubs - 1 ? 'disabled' : ''} title="Đưa cặp này xuống sau" aria-label="Đưa xuống">&#8595;</button>
-                        </div>
                     </div>
                     <button
                         type="button"
@@ -542,7 +478,7 @@ function renderScoreOperatorSubtab(state, adminState) {
                         aria-expanded="${isExpanded ? 'true' : 'false'}"
                         title="${toggleTitle}"
                     >
-                        <span class="scorer-sub-mini-status status-${escapeHtml(subStatus)}">${subStatusText}</span>
+                        <span class="scorer-sub-mini-status status-${escapeHtml(subStatus)}">${subStatusText}${autoDurationLabel ? ` · ⏱ ${escapeHtml(autoDurationLabel)}` : ''}</span>
                         <span class="scorer-sub-chevron" aria-hidden="true">${isExpanded ? '▴' : '▾'}</span>
                     </button>
                 </div>
@@ -580,16 +516,6 @@ function renderScoreOperatorSubtab(state, adminState) {
                             <button type="button" class="quick-chip completed ${subStatus === 'completed' ? 'active' : ''}" data-action="quick-sub-status" data-sub-id="${escapeHtml(sm.id)}" data-status="completed">Hoàn thành</button>
                         </div>
                         <div class="scorer-sub-settings-grid">
-                            <div>
-                                <select class="form-select scorer-pair-select" style="padding:6px 26px 6px 10px;font-size:12.5px;" data-action="sub-pair-select" data-sub-id="${escapeHtml(sm.id)}" data-side="a" ${isCurrentSubLocked ? 'disabled title="Trận đang đấu hoặc đã hoàn thành không thể đổi Level"' : ''} aria-label="Chọn Level ${escapeHtml(teamA?.name || 'Đội 1')} cho Trận ${idx + 1}">
-                                    ${pairAOptionsHtml}
-                                </select>
-                            </div>
-                            <div>
-                                <select class="form-select scorer-pair-select" style="padding:6px 26px 6px 10px;font-size:12.5px;" data-action="sub-pair-select" data-sub-id="${escapeHtml(sm.id)}" data-side="b" ${isCurrentSubLocked ? 'disabled title="Trận đang đấu hoặc đã hoàn thành không thể đổi Level"' : ''} aria-label="Chọn Level ${escapeHtml(teamB?.name || 'Đội 2')} cho Trận ${idx + 1}">
-                                    ${pairBOptionsHtml}
-                                </select>
-                            </div>
                             <div>
                                 <label class="form-label" style="font-size:11px;margin-bottom:3px;">Sân riêng</label>
                                 <input type="text" class="form-input" style="padding:6px 10px;font-size:12.5px;" data-action="sub-override-field" data-sub-id="${escapeHtml(sm.id)}" data-field="court" value="${escapeHtml(ovCourt)}" placeholder="Theo trận (${escapeHtml(match.court || 'Sân 1')})">
@@ -650,26 +576,39 @@ function renderTeamsEditorSubtab(state, adminState) {
 
     const slotAssignments = [];
     const assignedCounts = new Map();
+    const assignedLabelsMap = new Map();
     for (const team of teams) {
         const pairs = (state.teamPairs || []).filter((p) => p.team_id === team.id);
         for (let lvl = 1; lvl <= config.levelsCount; lvl++) {
             const pair = pairs.find((p) => p.level_index === lvl);
+            const slotLabel = pair?.pair_label || `${team.code}${lvl}`;
             for (const field of ['player_1', 'player_2']) {
                 const rawVal = String(pair?.[field] || '').trim();
                 const val = resolveCatalogPlayerValue(catalog, rawVal);
                 const key = val.toLowerCase();
-                slotAssignments.push({ teamId: team.id, lvl, field, val, key });
-                if (key) assignedCounts.set(key, (assignedCounts.get(key) || 0) + 1);
+                slotAssignments.push({ teamId: team.id, lvl, field, val, key, slotLabel });
+                if (key) {
+                    assignedCounts.set(key, (assignedCounts.get(key) || 0) + 1);
+                    if (!assignedLabelsMap.has(key)) assignedLabelsMap.set(key, []);
+                    assignedLabelsMap.get(key).push(slotLabel);
+                }
             }
         }
     }
 
-    const getOtherAssignedKeys = (selfKey) => {
-        const set = new Set();
-        for (const [k, cnt] of assignedCounts.entries()) {
-            if (k !== selfKey || cnt > 1) set.add(k);
+    const getOtherAssignedKeys = (selfTeamId, selfLvl, selfField) => {
+        const map = new Map();
+        for (const item of slotAssignments) {
+            if (!item.key) continue;
+            if (item.teamId === selfTeamId && item.lvl === selfLvl && item.field === selfField) continue;
+            if (item.teamId !== selfTeamId || (item.teamId === selfTeamId && item.lvl === selfLvl)) {
+                map.set(item.key, '__BLOCKED__');
+            } else if (map.get(item.key) !== '__BLOCKED__') {
+                const prev = map.get(item.key);
+                map.set(item.key, prev ? `${prev}, ${item.slotLabel}` : item.slotLabel);
+            }
         }
-        return set;
+        return map;
     };
 
     const assignedRegisteredCount = catalog.filter((p) => (assignedCounts.get(p.key) || 0) > 0).length;
@@ -697,10 +636,11 @@ function renderTeamsEditorSubtab(state, adminState) {
                 player_2: ''
             };
             const levelLabel = config.levelNames[i] || `Level ${lvl}`;
+            const slotLabel = pair.pair_label || `${team.code}${lvl}`;
             const p1Val = resolveCatalogPlayerValue(catalog, String(pair.player_1 || '').trim());
             const p2Val = resolveCatalogPlayerValue(catalog, String(pair.player_2 || '').trim());
-            const p1Opts = buildPlayerSelectOptionsHtml(catalog, getOtherAssignedKeys(p1Val.toLowerCase()), p1Val, lvl);
-            const p2Opts = buildPlayerSelectOptionsHtml(catalog, getOtherAssignedKeys(p2Val.toLowerCase()), p2Val, lvl);
+            const p1Opts = buildPlayerSelectOptionsHtml(catalog, getOtherAssignedKeys(team.id, lvl, 'player_1'), p1Val, lvl);
+            const p2Opts = buildPlayerSelectOptionsHtml(catalog, getOtherAssignedKeys(team.id, lvl, 'player_2'), p2Val, lvl);
 
             return `
                 <div class="roster-pair-row">
@@ -999,8 +939,12 @@ function renderSettingsSubtab(state, storeMode) {
                                 <input id="set-t-pts" name="pointsPerSet" type="number" min="1" max="50" class="form-input" value="${config.pointsPerSet}">
                             </div>
                             <div class="settings-field">
-                                <label class="form-label" for="set-t-cap">Điểm trần (0 = mở)</label>
+                                <label class="form-label" for="set-t-cap">Điểm trần (tối đa 15, 0 = mở)</label>
                                 <input id="set-t-cap" name="pointCap" type="number" min="0" max="60" class="form-input" value="${config.pointCap}">
+                            </div>
+                            <div class="settings-field">
+                                <label class="form-label" for="set-t-switch">Đổi sân khi đạt điểm (0 = tắt)</label>
+                                <input id="set-t-switch" name="switchCourtAtPoint" type="number" min="0" max="30" class="form-input" value="${config.switchCourtAtPoint ?? 6}">
                             </div>
                         </div>
 

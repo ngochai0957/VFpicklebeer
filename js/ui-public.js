@@ -8,6 +8,7 @@ import {
     escapeHtml,
     evaluateSubMatch,
     evaluateTeamMatch,
+    formatMatchDuration,
     formatScheduleRaw,
     getSubMatchDisplayOrder,
     getSubMatchStatusRank,
@@ -16,6 +17,7 @@ import {
     normalizeSetPlayerStats,
     normalizeSetRallyLogs,
     resolveSubMatchDivisionLabel,
+    resolveSubMatchPairPlayers,
     resolveSubMatchSchedule,
     summarizeSetRallyLog
 } from './tournament-engine.js';
@@ -150,10 +152,16 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
     const headerCourtText = matchCourts.join(' · ');
     const headerSchedText = formatScheduleRaw(tm.scheduled_time);
 
+    const allPairs = Array.from(pairsMap.values());
     const rowsHtml = visibleSubs.map((sm) => {
-        const pairA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
-        const pairB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
-        const levelLabel = resolveSubMatchDivisionLabel(sm, config, pairA, pairB);
+        const subLvl = Number(sm.level_index) || 1;
+        const rawPairA = allPairs.find((p) => p.team_id === tm.team_a_id && Number(p.level_index) === subLvl)
+            || (sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null);
+        const rawPairB = allPairs.find((p) => p.team_id === tm.team_b_id && Number(p.level_index) === subLvl)
+            || (sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null);
+        const pairA = resolveSubMatchPairPlayers(sm, rawPairA, 'a');
+        const pairB = resolveSubMatchPairPlayers(sm, rawPairB, 'b');
+        const levelLabel = config.levelNames[subLvl - 1] || `Level ${subLvl}`;
         const ev = sm.eval;
         const st = ev.effectiveStatus;
         const isSubLive = st === 'live';
@@ -338,8 +346,8 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
             const qNorm = normalizeQuery(searchQuery);
             const matchedNames = [];
             for (const sm of evalTm.subMatches) {
-                const pA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
-                const pB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
+                const pA = resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a');
+                const pB = resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b');
                 for (const name of [pA?.player_1, pA?.player_2, pB?.player_1, pB?.player_2]) {
                     if (name && normalizeQuery(name).includes(qNorm) && !matchedNames.includes(name)) {
                         matchedNames.push(name);
@@ -536,6 +544,9 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
         const tieNoteHtml = row.tieNote
             ? `<span class="tie-reason-badge">${escapeHtml(row.tieNote)}</span>`
             : '';
+        const avgTimeText = row.avgMatchDurationSeconds !== null
+            ? formatMatchDuration(row.avgMatchDurationSeconds)
+            : '—';
 
         return `
             <tr class="${cutlineCls}">
@@ -550,10 +561,13 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                     </button>
                 </td>
                 <td class="tabular">
-                    <span class="stat-highlight">${row.teamMatchWins}</span>
+                    <span class="stat-highlight">${row.leaguePoints}đ</span>
                     <span class="sub-caption">${row.teamMatchWins}W-${row.teamMatchLosses}L</span>
                 </td>
-                <td class="tabular"><strong>${row.subMatchWins}</strong> - ${row.subMatchLosses}</td>
+                <td class="tabular">
+                    <strong>${row.subMatchWins}</strong> - ${row.subMatchLosses}
+                    <span class="sub-caption">${row.subMatchPoints}đ cặp</span>
+                </td>
                 <td class="tabular">
                     <span>${row.setsWon} - ${row.setsLost}</span>
                     <span class="sub-caption ${setDiffCls}">${formatSigned(row.setDiff)}</span>
@@ -561,6 +575,10 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                 <td class="tabular">
                     <span class="${diffCls}">${formatSigned(row.pointDiff)}</span>
                     <span class="sub-caption">${row.pointsFor}:${row.pointsAgainst}</span>
+                </td>
+                <td class="tabular">
+                    <strong>${escapeHtml(avgTimeText)}</strong>
+                    ${row.timedMatchesCount > 0 ? `<span class="sub-caption">${row.timedMatchesCount} trận</span>` : ''}
                 </td>
                 <td>${formHtml}</td>
             </tr>
@@ -572,7 +590,7 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
     return `
         <section class="section-block">
             <div class="section-header">
-                <h2 class="section-title">Bảng thống kê chi tiết</h2>
+                <h2 class="section-title">Bảng Xếp Hạng Tổng Đội</h2>
             </div>
 
             <div class="card">
@@ -582,23 +600,24 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                             <tr>
                                 <th style="width:58px;">#</th>
                                 <th class="col-left">Đội</th>
-                                <th>TM Thắng</th>
+                                <th>Điểm (TM)</th>
                                 <th>Trận cặp</th>
                                 <th>Set</th>
                                 <th>HS Điểm</th>
+                                <th>TG TB/Trận</th>
                                 <th>Phong độ</th>
                             </tr>
                         </thead>
                         <tbody>
-                            ${rowsHtml || '<tr><td colspan="7" style="padding:28px;color:var(--muted);">Chưa có đội tham gia.</td></tr>'}
+                            ${rowsHtml || '<tr><td colspan="8" style="padding:28px;color:var(--muted);">Chưa có đội tham gia.</td></tr>'}
                         </tbody>
                     </table>
                 </div>
                 <div class="tiebreaker-bar">
                     <strong>Thứ tự phân hạng:</strong>
-                    <span class="tie-step"><span>01</span>Team Match thắng</span>
-                    <span class="tie-step"><span>02</span>Tổng số trận cặp thắng</span>
-                    <span class="tie-step"><span>03</span>Hiệu số điểm (Ghi &minus; Thua)</span>
+                    <span class="tie-step"><span>01</span>Điểm trận (Thắng 1 trận = 3 điểm)</span>
+                    <span class="tie-step"><span>02</span>Thời gian trung bình mỗi trận (nhanh hơn xếp trên)</span>
+                    <span class="tie-step"><span>03</span>Tổng số trận cặp thắng &amp; Hiệu số điểm</span>
                 </div>
             </div>
 
@@ -1157,7 +1176,11 @@ export function renderTeamsTab(state, query = '') {
         const pairsHtml = teamPairs.map((pair) => {
             const pStat = pairStats.get(pair.id) || { wins: 0, losses: 0, pointDiff: 0 };
             const levelLabel = config.levelNames[pair.level_index - 1] || `Level ${pair.level_index}`;
-            const players = `${pair.player_1 || ''}${pair.player_2 ? ` - ${pair.player_2}` : ''}`.trim() || 'Chưa cập nhật người chơi';
+            const p1 = String(pair.player_1 || '').trim();
+            const p2 = String(pair.player_2 || '').trim();
+            const players = p1
+                ? `${p1}${p2 ? ` - ${p2}` : ' - ? (Partner linh hoạt)'}`
+                : 'Chưa cập nhật người chơi';
 
             return `
                 <div class="lineup-item">
@@ -1251,36 +1274,38 @@ export function renderRulesTab(state) {
                 <article class="rule-step-card">
                     <div class="rule-step-head">
                         <span class="rule-step-badge">01</span>
-                        <h3>Chia đội &amp; Đội hình cố định</h3>
+                        <h3>Cơ cấu đội &amp; Quy tắc kết cặp</h3>
                     </div>
                     <ul>
-                        <li>Toàn giải có <strong>${teamCount} đội</strong> (${escapeHtml(teams.map((t) => t.code).join(', '))}).</li>
-                        <li>Mỗi đội gồm <strong>${config.levelsCount} cặp cố định</strong>: ${escapeHtml(config.levelNames.join(', '))}.</li>
-                        <li><strong>Fixed Lineup:</strong> cặp người chơi giữ nguyên từ đầu đến cuối giải, không đổi người giữa các vòng.</li>
+                        <li>Toàn giải có <strong>22 người đăng ký</strong> chia thành <strong>${teamCount} đội</strong> (${escapeHtml(teams.map((t) => t.code).join(', '))}), <strong>4 Captain (Group 1)</strong>.</li>
+                        <li><strong>Team A &amp; Team D (5 người):</strong> Captain Group 1 chọn partner linh hoạt trước mỗi Team Match (<code>A1 - ?</code>, <code>D1 - ?</code>); Group 2 &amp; Group 3 cố định.</li>
+                        <li><strong>Team B &amp; Team C (6 người):</strong> Captain chọn partner trước giải và giữ cố định xuyên suốt giải cùng Group 2 &amp; Group 3.</li>
+                        <li>Chốt đội hình mỗi trận trước khi bắt đầu lượt thi đấu.</li>
                     </ul>
                 </article>
 
                 <article class="rule-step-card">
                     <div class="rule-step-head">
                         <span class="rule-step-badge">02</span>
-                        <h3>Thi đấu Team Match &amp; Tính Set</h3>
+                        <h3>Lịch, Thứ tự lượt &amp; Quy tắc chính</h3>
                     </div>
                     <ul>
-                        <li>Mỗi cuộc đối đầu gồm <strong>${config.levelsCount} trận cặp</strong> ngang trình độ (Level 1 vs 1, Level 2 vs 2...).</li>
-                        <li>Mỗi trận đánh <strong>Best of ${config.bestOf}</strong>, mỗi Set chạm <strong>${config.pointsPerSet} điểm</strong>${config.winByTwo ? ', cách biệt 2 điểm' : ''}${config.pointCap > 0 ? ` (trần ${config.pointCap})` : ''}.</li>
-                        <li>Thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp sẽ thắng Team Match (VD: 2&ndash;1).</li>
+                        <li><strong>2 sân thi đấu</strong> · Thứ tự ra sân: <strong>Lượt 1: Group 3 (2 trận) &rarr; Lượt 2: Group 2 (2 trận) &rarr; Lượt 3: Group 1 (2 trận)</strong>.</li>
+                        <li>Mỗi trận thi đấu <strong>3 Set thắng 2 (Best of ${config.bestOf})</strong>, mỗi Set chạm <strong>${config.pointsPerSet} điểm</strong>${config.winByTwo ? ', thắng cách &ge; 2 điểm' : ''}${config.pointCap > 0 ? `, tối đa <strong>${config.pointCap} điểm</strong>` : ''}.</li>
+                        <li><strong>Đổi sân khi một bên đạt ${config.switchCourtAtPoint || 6} điểm.</strong> Nghỉ giữa trận tối thiểu 3–5 phút (nếu cần).</li>
+                        <li>Thi đấu đầy đủ <strong>${config.levelsCount} trận mỗi cuộc đối đầu</strong> (tổng 18 trận, &approx; 3 giờ, ~12–15 phút/trận) ngay cả khi đã xác định đội thắng.</li>
                     </ul>
                 </article>
 
                 <article class="rule-step-card">
                     <div class="rule-step-head">
                         <span class="rule-step-badge">03</span>
-                        <h3>Thứ tự xếp hạng đội</h3>
+                        <h3>Tính điểm &amp; Thứ tự xếp hạng đội</h3>
                     </div>
                     <ol>
-                        <li><strong>Số Team Match thắng</strong> (số lần thắng đối đầu)</li>
-                        <li><strong>Tổng số trận cặp thắng</strong> (cả ${config.levelsCount} cặp đều quan trọng)</li>
-                        <li><strong>Hiệu số điểm</strong> (Điểm ghi &minus; Điểm thua qua các Set)</li>
+                        <li><strong>Tổng điểm trận</strong> (Thắng 1 trận = 3 điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
+                        <li><strong>Thời gian trung bình của mỗi trận</strong> (trường hợp bằng điểm: đội có thời gian trung bình kết thúc trận nhanh hơn xếp trên)</li>
+                        <li><strong>Tổng số trận cặp thắng &amp; Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua)</li>
                     </ol>
                 </article>
             </div>
@@ -1399,7 +1424,9 @@ export function renderTeamDetailModal(teamId, state) {
     const pairsHtml = pairs.map((p) => {
         const st = pairStats.get(p.id) || { wins: 0, losses: 0, pointDiff: 0 };
         const lvl = config.levelNames[p.level_index - 1] || `Level ${p.level_index}`;
-        const players = `${p.player_1 || ''}${p.player_2 ? ` - ${p.player_2}` : ''}`.trim();
+        const p1 = String(p.player_1 || '').trim();
+        const p2 = String(p.player_2 || '').trim();
+        const players = p1 ? `${p1}${p2 ? ` - ${p2}` : ' - ? (Partner linh hoạt)'}` : '';
         return `
             <div class="lineup-item">
                 <div>
@@ -1537,8 +1564,8 @@ export function renderSubMatchHistoryModal(subId, state, options = {}) {
     const pairsMap = new Map((state?.teamPairs || []).map((p) => [p.id, p]));
     const teamA = tm ? teamsMap.get(tm.team_a_id) : null;
     const teamB = tm ? teamsMap.get(tm.team_b_id) : null;
-    const pairA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
-    const pairB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
+    const pairA = resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a');
+    const pairB = resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b');
 
     const ev = evaluateSubMatch(sm, config);
     const sets = Array.isArray(sm.sets) && sm.sets.length > 0 ? sm.sets : [{ a: 0, b: 0 }];

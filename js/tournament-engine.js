@@ -25,7 +25,9 @@ export const DEFAULT_CONFIG = {
     bestOf: 3,
     pointsPerSet: 11,
     winByTwo: true,
-    pointCap: 0,
+    pointCap: 15,
+    switchCourtAtPoint: 6,
+    pointsPerWin: 3,
     levelsCount: 3,
     levelNames: ['Level 1', 'Level 2', 'Level 3'],
     levelOrder: [1, 2, 3],
@@ -237,11 +239,22 @@ export function normalizeConfig(rawConfig) {
     const rawTopLimit = merged.awardsTopLimit === undefined || merged.awardsTopLimit === null ? 5 : Number(merged.awardsTopLimit);
     const awardsTopLimit = AWARDS_TOP_LIMITS.includes(rawTopLimit) ? rawTopLimit : 5;
 
+    const rawCap = merged.pointCap !== undefined && merged.pointCap !== null && merged.pointCap !== ''
+        ? Number(merged.pointCap)
+        : DEFAULT_CONFIG.pointCap;
+    const pointCap = Number.isFinite(rawCap) && rawCap >= 0 ? Math.floor(rawCap) : DEFAULT_CONFIG.pointCap;
+    const rawSwitch = merged.switchCourtAtPoint !== undefined && merged.switchCourtAtPoint !== null && merged.switchCourtAtPoint !== ''
+        ? Number(merged.switchCourtAtPoint)
+        : DEFAULT_CONFIG.switchCourtAtPoint;
+    const switchCourtAtPoint = Number.isFinite(rawSwitch) && rawSwitch >= 0 ? Math.floor(rawSwitch) : 6;
+
     return {
         bestOf: [1, 3, 5].includes(Number(merged.bestOf)) ? Number(merged.bestOf) : 3,
         pointsPerSet: Math.max(1, Number(merged.pointsPerSet) || 11),
         winByTwo: merged.winByTwo !== false,
-        pointCap: Math.max(0, Number(merged.pointCap) || 0),
+        pointCap,
+        switchCourtAtPoint,
+        pointsPerWin: Math.max(1, Number(merged.pointsPerWin) || 3),
         levelsCount,
         levelNames,
         levelOrder,
@@ -285,6 +298,67 @@ export function evaluateSetWinner(setScore, formatConfig, options = {}) {
     }
 
     return null;
+}
+
+/**
+ * Computes the duration in seconds of a sub-match from:
+ * 1. Explicit `format_override.durationMinutes` or `format_override.durationSeconds`
+ * 2. Explicit `format_override.startedAt` and `format_override.completedAt` timestamps
+ * 3. First and last rally timestamps across all sets in `format_override.setRallyLogs`
+ * Returns null if no duration information is available.
+ */
+export function getSubMatchDurationSeconds(subMatch) {
+    const ov = subMatch?.format_override;
+    if (!ov || typeof ov !== 'object') return null;
+
+    const explicitMinutes = Number(ov.durationMinutes);
+    if (Number.isFinite(explicitMinutes) && explicitMinutes > 0) {
+        return Math.round(explicitMinutes * 60);
+    }
+    const explicitSeconds = Number(ov.durationSeconds);
+    if (Number.isFinite(explicitSeconds) && explicitSeconds > 0) {
+        return Math.round(explicitSeconds);
+    }
+
+    const endTimestamp = ov.completedAt || ov.lastScoredAt;
+    if (ov.startedAt && endTimestamp) {
+        const startMs = Date.parse(ov.startedAt);
+        const endMs = Date.parse(endTimestamp);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+            return Math.round((endMs - startMs) / 1000);
+        }
+    }
+
+    if (Array.isArray(ov.setRallyLogs)) {
+        let minMs = Infinity;
+        let maxMs = -Infinity;
+        for (const setArr of ov.setRallyLogs) {
+            if (!Array.isArray(setArr)) continue;
+            for (const entry of setArr) {
+                if (!entry?.ts) continue;
+                const ms = Date.parse(entry.ts);
+                if (Number.isFinite(ms)) {
+                    if (ms < minMs) minMs = ms;
+                    if (ms > maxMs) maxMs = ms;
+                }
+            }
+        }
+        if (Number.isFinite(minMs) && Number.isFinite(maxMs) && maxMs > minMs) {
+            return Math.round((maxMs - minMs) / 1000);
+        }
+    }
+
+    return null;
+}
+
+export function formatMatchDuration(seconds) {
+    const sec = Number(seconds);
+    if (!Number.isFinite(sec) || sec <= 0) return '—';
+    const totalSec = Math.round(sec);
+    const mins = Math.floor(totalSec / 60);
+    const remSec = totalSec % 60;
+    if (remSec === 0) return `${mins}p`;
+    return `${mins}p${String(remSec).padStart(2, '0')}s`;
 }
 
 /**
@@ -348,6 +422,8 @@ export function evaluateSubMatch(subMatch, tournamentConfig) {
         effectiveStatus = 'ready';
     }
 
+    const durationSeconds = getSubMatchDurationSeconds(subMatch);
+
     return {
         effectiveConfig: effectiveCfg,
         setsNeeded,
@@ -358,7 +434,8 @@ export function evaluateSubMatch(subMatch, tournamentConfig) {
         pointsB,
         winner,
         isDecided: Boolean(winner),
-        effectiveStatus
+        effectiveStatus,
+        durationSeconds
     };
 }
 
@@ -454,13 +531,17 @@ export function evaluateTeamMatch(teamMatch, allSubMatches, tournamentConfig) {
 
 /**
  * Calculates Team League standings using ONLY round_robin matches.
- * Ranking tiebreakers (exact order from Team League - Fixed Lineup rules):
- *   1. Team Match Wins (Số Team Match thắng)
- *   2. Total Sub-Match Wins (Tổng số trận thắng)
- *   3. Point Differential (Hiệu số điểm = Điểm ghi - Điểm thua)
- *   4. Set Differential -> Points For -> Seed Order (deterministic tiebreakers)
+ * Each match is played Best of 3 (3 sets win 2). Winning 1 match awards 3 league points.
+ * Ranking tiebreakers:
+ *   1. League Points / Team Match Wins (Thắng 1 trận = 3 điểm)
+ *   2. Average Match Duration (Thời gian trung bình mỗi trận — nhanh hơn xếp trên khi các đội đều có dữ liệu thời gian)
+ *   3. Total Sub-Match Wins (Tổng số trận cặp thắng: mỗi trận cặp thắng = 3 điểm cặp)
+ *   4. Point Differential (Hiệu số điểm = Điểm ghi - Điểm thua)
+ *   5. Set Differential -> Points For -> Seed Order (deterministic tiebreakers)
  */
 export function calculateStandings(teams, teamMatches, subMatches, tournamentConfig) {
+    const config = normalizeConfig(tournamentConfig);
+    const pointsPerWin = config.pointsPerWin || 3;
     const statsMap = new Map();
 
     for (const team of teams || []) {
@@ -470,14 +551,20 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
             teamMatchWins: 0,
             teamMatchDraws: 0,
             teamMatchLosses: 0,
+            leaguePoints: 0,
             subMatchWins: 0,
             subMatchLosses: 0,
+            subMatchPoints: 0,
             setsWon: 0,
             setsLost: 0,
             setDiff: 0,
             pointsFor: 0,
             pointsAgainst: 0,
             pointDiff: 0,
+            totalDurationSeconds: 0,
+            timedMatchesCount: 0,
+            avgMatchDurationSeconds: null,
+            avgMatchDurationMinutes: null,
             form: []
         });
     }
@@ -493,39 +580,51 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
 
         const evalTm = evaluateTeamMatch(tm, subMatches, tournamentConfig);
 
-        // Team Match W/D/L counts when Team Match is completed
+        // Team Match W/D/L counts when Team Match is completed (Win = 3 points)
         if (evalTm.isCompleted) {
             statA.teamMatchesPlayed += 1;
             statB.teamMatchesPlayed += 1;
             if (evalTm.winner === 'A') {
                 statA.teamMatchWins += 1;
+                statA.leaguePoints += pointsPerWin;
                 statB.teamMatchLosses += 1;
                 statA.form.push('W');
                 statB.form.push('L');
             } else if (evalTm.winner === 'B') {
                 statB.teamMatchWins += 1;
+                statB.leaguePoints += pointsPerWin;
                 statA.teamMatchLosses += 1;
                 statB.form.push('W');
                 statA.form.push('L');
             } else if (evalTm.winner === 'DRAW') {
                 statA.teamMatchDraws += 1;
                 statB.teamMatchDraws += 1;
+                statA.leaguePoints += 1;
+                statB.leaguePoints += 1;
                 statA.form.push('D');
                 statB.form.push('D');
             }
         }
 
-        // Sub-match wins & point differential accumulate from decided sub-matches
-        // (and all points in completed sub-matches) so live rounds reflect finished courts accurately.
+        // Sub-match wins, durations & point differential accumulate from decided sub-matches
         for (const sm of evalTm.subMatches) {
             const ev = sm.eval;
             if (ev.isDecided || evalTm.isCompleted) {
                 if (ev.winner === 'A') {
                     statA.subMatchWins += 1;
+                    statA.subMatchPoints += pointsPerWin;
                     statB.subMatchLosses += 1;
                 } else if (ev.winner === 'B') {
                     statB.subMatchWins += 1;
+                    statB.subMatchPoints += pointsPerWin;
                     statA.subMatchLosses += 1;
+                }
+
+                if (Number.isFinite(ev.durationSeconds) && ev.durationSeconds > 0) {
+                    statA.totalDurationSeconds += ev.durationSeconds;
+                    statA.timedMatchesCount += 1;
+                    statB.totalDurationSeconds += ev.durationSeconds;
+                    statB.timedMatchesCount += 1;
                 }
 
                 statA.setsWon += ev.setsWonA;
@@ -541,14 +640,26 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
         }
     }
 
-    const rows = Array.from(statsMap.values()).map((row) => ({
-        ...row,
-        setDiff: row.setsWon - row.setsLost,
-        pointDiff: row.pointsFor - row.pointsAgainst
-    }));
+    const rows = Array.from(statsMap.values()).map((row) => {
+        const avgSec = row.timedMatchesCount > 0
+            ? Math.round(row.totalDurationSeconds / row.timedMatchesCount)
+            : null;
+        const avgMin = avgSec !== null ? Number((avgSec / 60).toFixed(1)) : null;
+        return {
+            ...row,
+            setDiff: row.setsWon - row.setsLost,
+            pointDiff: row.pointsFor - row.pointsAgainst,
+            avgMatchDurationSeconds: avgSec,
+            avgMatchDurationMinutes: avgMin
+        };
+    });
 
     rows.sort((x, y) => {
+        if (y.leaguePoints !== x.leaguePoints) return y.leaguePoints - x.leaguePoints;
         if (y.teamMatchWins !== x.teamMatchWins) return y.teamMatchWins - x.teamMatchWins;
+        if (x.avgMatchDurationSeconds !== null && y.avgMatchDurationSeconds !== null && x.avgMatchDurationSeconds !== y.avgMatchDurationSeconds) {
+            return x.avgMatchDurationSeconds - y.avgMatchDurationSeconds;
+        }
         if (y.subMatchWins !== x.subMatchWins) return y.subMatchWins - x.subMatchWins;
         if (y.pointDiff !== x.pointDiff) return y.pointDiff - x.pointDiff;
         if (y.setDiff !== x.setDiff) return y.setDiff - x.setDiff;
@@ -556,24 +667,30 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
         return (x.team.seed_order ?? 999) - (y.team.seed_order ?? 999);
     });
 
-    // Annotate tiebreaker reason when multiple teams share identical Team Match Wins
-    const winGroups = new Map();
+    // Annotate tiebreaker reason when multiple teams share identical League Points
+    const ptsGroups = new Map();
     for (const r of rows) {
-        winGroups.set(r.teamMatchWins, (winGroups.get(r.teamMatchWins) || 0) + 1);
+        ptsGroups.set(r.leaguePoints, (ptsGroups.get(r.leaguePoints) || 0) + 1);
     }
 
     return rows.map((row, idx) => {
         let tieNote = '';
-        if ((winGroups.get(row.teamMatchWins) || 0) > 1 && row.teamMatchesPlayed > 0) {
+        if ((ptsGroups.get(row.leaguePoints) || 0) > 1 && (row.teamMatchesPlayed > 0 || row.subMatchWins + row.subMatchLosses > 0)) {
             const prev = rows[idx - 1];
             const next = rows[idx + 1];
-            const peer = (prev && prev.teamMatchWins === row.teamMatchWins)
+            const peer = (prev && prev.leaguePoints === row.leaguePoints)
                 ? prev
-                : ((next && next.teamMatchWins === row.teamMatchWins) ? next : null);
+                : ((next && next.leaguePoints === row.leaguePoints) ? next : null);
             if (peer) {
-                if (row.subMatchWins !== peer.subMatchWins) tieNote = 'Phân hạng bằng Trận cặp';
-                else if (row.pointDiff !== peer.pointDiff) tieNote = 'Phân hạng bằng HS điểm';
-                else if (row.setDiff !== peer.setDiff) tieNote = 'Phân hạng bằng HS Set';
+                if (row.avgMatchDurationSeconds !== null && peer.avgMatchDurationSeconds !== null && row.avgMatchDurationSeconds !== peer.avgMatchDurationSeconds) {
+                    tieNote = 'Phân hạng bằng TG trung bình/trận';
+                } else if (row.subMatchWins !== peer.subMatchWins) {
+                    tieNote = 'Phân hạng bằng Trận cặp';
+                } else if (row.pointDiff !== peer.pointDiff) {
+                    tieNote = 'Phân hạng bằng HS điểm';
+                } else if (row.setDiff !== peer.setDiff) {
+                    tieNote = 'Phân hạng bằng HS Set';
+                }
             }
         }
         return {
@@ -731,17 +848,23 @@ export function buildCourtBoard(teamMatches, subMatches, tournamentConfig) {
  * Calculates per-pair W-L and point differential across all matches (or round_robin).
  */
 export function calculatePairStats(teamPairs, teamMatches, subMatches, tournamentConfig) {
+    const config = normalizeConfig(tournamentConfig);
+    const pointsPerWin = config.pointsPerWin || 3;
     const pairStats = new Map();
     for (const p of teamPairs || []) {
         pairStats.set(p.id, {
             played: 0,
             wins: 0,
             losses: 0,
+            matchPoints: 0,
             setsWon: 0,
             setsLost: 0,
             pointsFor: 0,
             pointsAgainst: 0,
-            pointDiff: 0
+            pointDiff: 0,
+            totalDurationSeconds: 0,
+            timedMatchesCount: 0,
+            avgMatchDurationSeconds: null
         });
     }
 
@@ -759,24 +882,40 @@ export function calculatePairStats(teamPairs, teamMatches, subMatches, tournamen
 
         if (statA) {
             statA.played += 1;
-            if (ev.winner === 'A') statA.wins += 1;
+            if (ev.winner === 'A') {
+                statA.wins += 1;
+                statA.matchPoints += pointsPerWin;
+            }
             if (ev.winner === 'B') statA.losses += 1;
             statA.setsWon += ev.setsWonA;
             statA.setsLost += ev.setsWonB;
             statA.pointsFor += ev.pointsA;
             statA.pointsAgainst += ev.pointsB;
             statA.pointDiff = statA.pointsFor - statA.pointsAgainst;
+            if (Number.isFinite(ev.durationSeconds) && ev.durationSeconds > 0) {
+                statA.totalDurationSeconds += ev.durationSeconds;
+                statA.timedMatchesCount += 1;
+                statA.avgMatchDurationSeconds = Math.round(statA.totalDurationSeconds / statA.timedMatchesCount);
+            }
         }
 
         if (statB) {
             statB.played += 1;
-            if (ev.winner === 'B') statB.wins += 1;
+            if (ev.winner === 'B') {
+                statB.wins += 1;
+                statB.matchPoints += pointsPerWin;
+            }
             if (ev.winner === 'A') statB.losses += 1;
             statB.setsWon += ev.setsWonB;
             statB.setsLost += ev.setsWonA;
             statB.pointsFor += ev.pointsB;
             statB.pointsAgainst += ev.pointsA;
             statB.pointDiff = statB.pointsFor - statB.pointsAgainst;
+            if (Number.isFinite(ev.durationSeconds) && ev.durationSeconds > 0) {
+                statB.totalDurationSeconds += ev.durationSeconds;
+                statB.timedMatchesCount += 1;
+                statB.avgMatchDurationSeconds = Math.round(statB.totalDurationSeconds / statB.timedMatchesCount);
+            }
         }
     }
 
@@ -1369,69 +1508,159 @@ export function syncTeamPairsWithRegistrationChange(teamPairs = [], prevRegistra
 }
 
 /**
- * Builds `<option>` markup for a roster slot matched to its bracket level while excluding players already chosen in other slots.
+ * Builds `<option>` markup for a roster slot matched to its bracket level while allowing cross-level / multi-level assignments
+ * (e.g. a 5-player team where 1 player plays in 2 levels, or a player plays alongside a Captain in Group 1).
  */
-export function buildPlayerSelectOptionsHtml(catalog = [], otherAssignedKeys = new Set(), currentValue = '', targetLevel = 1) {
+export function buildPlayerSelectOptionsHtml(catalog = [], otherAssignedKeys = new Set(), currentValue = '', targetLevel = 1, options = {}) {
     const resolvedVal = resolveCatalogPlayerValue(catalog, currentValue);
     const curVal = String(resolvedVal || '').trim();
     const curKey = curVal.toLowerCase();
     const list = Array.isArray(catalog) ? catalog : [];
-    const strictLevelMatch = targetLevel >= 1 && targetLevel <= SKILL_LEVEL_OPTIONS.length;
+    const strictLevelMatch = options.strictLevelOnly !== undefined
+        ? Boolean(options.strictLevelOnly)
+        : (Number(targetLevel) > 1 && Number(targetLevel) <= SKILL_LEVEL_OPTIONS.length);
+    const assignedMap = otherAssignedKeys instanceof Map ? otherAssignedKeys : null;
+    const assignedSet = otherAssignedKeys instanceof Set ? otherAssignedKeys : new Set();
+    const isBlockedElsewhere = (key) => {
+        if (assignedMap) {
+            if (!assignedMap.has(key)) return false;
+            return assignedMap.get(key) === '__BLOCKED__';
+        }
+        return assignedSet.has(key);
+    };
+    const isSameTeamMultiLevel = (key) => {
+        if (!assignedMap || !assignedMap.has(key)) return false;
+        return assignedMap.get(key) !== '__BLOCKED__';
+    };
+    const getAssignedHint = (key) => {
+        if (!assignedMap || !assignedMap.has(key)) return '';
+        const info = assignedMap.get(key);
+        if (!info || info === '__BLOCKED__') return '';
+        return ` (Đang xếp: ${info})`;
+    };
 
-    const levelPool = strictLevelMatch
-        ? list.filter((p) => p.levelIndex === targetLevel)
-        : list;
-    const available = levelPool.filter((p) => p.key === curKey || !otherAssignedKeys.has(p.key));
-    const existingEntry = curKey ? list.find((p) => p.key === curKey) : null;
-    const inLevelPool = Boolean(existingEntry && (!strictLevelMatch || existingEntry.levelIndex === targetLevel));
-
-    const renderOpt = (p) => `<option value="${escapeHtml(p.value)}" ${p.key === curKey ? 'selected' : ''}>${escapeHtml(p.label)}</option>`;
+    const renderOpt = (p, showAssignedTag = false) => {
+        const hint = showAssignedTag && p.key !== curKey ? getAssignedHint(p.key) : '';
+        return `<option value="${escapeHtml(p.value)}" ${p.key === curKey ? 'selected' : ''}>${escapeHtml(p.label)}${escapeHtml(hint)}</option>`;
+    };
 
     let optionsBody = `<option value="" ${!curVal ? 'selected' : ''}>— Chọn người chơi —</option>`;
-    if (curVal && !inLevelPool) {
-        if (existingEntry) {
-            const curLvlTag = existingEntry.levelIndex <= SKILL_LEVEL_OPTIONS.length ? `Lv${existingEntry.levelIndex}` : 'Chưa rõ';
-            optionsBody += `<option value="${escapeHtml(curVal)}" selected>${escapeHtml(curVal)} (Đang ${curLvlTag} — lệch hạng)</option>`;
-        } else {
-            optionsBody += `<option value="${escapeHtml(curVal)}" selected>${escapeHtml(curVal)} (Ngoài ĐK)</option>`;
+    const existingEntry = curKey ? list.find((p) => p.key === curKey) : null;
+
+    if (strictLevelMatch) {
+        const levelPool = list.filter((p) => p.levelIndex === targetLevel);
+        const available = levelPool.filter((p) => p.key === curKey || !isBlockedElsewhere(p.key));
+        const inLevelPool = Boolean(existingEntry && existingEntry.levelIndex === targetLevel);
+        if (curVal && !inLevelPool) {
+            if (existingEntry) {
+                const curLvlTag = existingEntry.levelIndex <= SKILL_LEVEL_OPTIONS.length ? `Lv${existingEntry.levelIndex}` : 'Chưa rõ';
+                optionsBody += `<option value="${escapeHtml(curVal)}" selected>${escapeHtml(curVal)} (Đang ${curLvlTag} — lệch hạng)</option>`;
+            } else {
+                optionsBody += `<option value="${escapeHtml(curVal)}" selected>${escapeHtml(curVal)} (Ngoài ĐK)</option>`;
+            }
         }
+        if (available.length > 0) {
+            optionsBody += available.map((p) => renderOpt(p, true)).join('');
+        } else if (list.length === 0) {
+            optionsBody += '<option value="" disabled>Chưa có người chơi trong Đăng Ký</option>';
+        } else if (levelPool.length === 0) {
+            optionsBody += `<option value="" disabled>Chưa có người chơi Level ${targetLevel} trong ĐK</option>`;
+        } else {
+            optionsBody += `<option value="" disabled>Đã chọn hết người chơi Level ${targetLevel}</option>`;
+        }
+        return optionsBody;
     }
 
-    if (available.length > 0) {
-        optionsBody += available.map(renderOpt).join('');
-    } else if (list.length === 0) {
+    if (curVal && !existingEntry) {
+        optionsBody += `<option value="${escapeHtml(curVal)}" selected>${escapeHtml(curVal)} (Ngoài ĐK)</option>`;
+    }
+
+    if (list.length === 0) {
         optionsBody += '<option value="" disabled>Chưa có người chơi trong Đăng Ký</option>';
-    } else if (strictLevelMatch && levelPool.length === 0) {
-        optionsBody += `<option value="" disabled>Chưa có người chơi Level ${targetLevel} trong ĐK</option>`;
-    } else if (strictLevelMatch) {
-        optionsBody += `<option value="" disabled>Đã chọn hết người chơi Level ${targetLevel}</option>`;
-    } else {
-        optionsBody += '<option value="" disabled>Đã chọn hết người chơi ĐK</option>';
+        return optionsBody;
+    }
+
+    // For Level 1 (or non-strict levels): anyone not blocked on another team can enter!
+    // 1. Unassigned players of the target level first
+    const sameLevelUnassigned = list.filter((p) => p.levelIndex === targetLevel && (p.key === curKey || (!isBlockedElsewhere(p.key) && !isSameTeamMultiLevel(p.key))));
+    // 2. Unassigned players of other levels (Lv2, Lv3...)
+    const otherLevelUnassigned = list.filter((p) => p.levelIndex !== targetLevel && (p.key === curKey || (!isBlockedElsewhere(p.key) && !isSameTeamMultiLevel(p.key))));
+    // 3. Teammates already assigned to another level in the same team (e.g. 5-player Team A & D playing both Lv2/Lv3 and Lv1)
+    const sameTeamAssignedPool = list.filter((p) => p.key !== curKey && !isBlockedElsewhere(p.key) && isSameTeamMultiLevel(p.key));
+
+    if (sameLevelUnassigned.length > 0) {
+        optionsBody += `<optgroup label="Level ${targetLevel} (Chưa xếp)">${sameLevelUnassigned.map((p) => renderOpt(p, false)).join('')}</optgroup>`;
+    }
+    if (otherLevelUnassigned.length > 0) {
+        optionsBody += `<optgroup label="Level khác (Chưa xếp)">${otherLevelUnassigned.map((p) => renderOpt(p, false)).join('')}</optgroup>`;
+    }
+    if (sameTeamAssignedPool.length > 0) {
+        optionsBody += `<optgroup label="Đánh kiêm nhiều Level (Cùng đội)">${sameTeamAssignedPool.map((p) => renderOpt(p, true)).join('')}</optgroup>`;
+    }
+
+    if (sameLevelUnassigned.length === 0 && otherLevelUnassigned.length === 0 && sameTeamAssignedPool.length === 0 && !curVal) {
+        optionsBody += `<option value="" disabled>Đã chọn hết người chơi</option>`;
     }
 
     return optionsBody;
 }
 
 /**
- * Detects duplicate player names assigned to multiple slots across fixed lineup pairs.
+ * Resolves effective pair players for a specific sub-match, honoring any per-match flexible partner overrides
+ * stored in `subMatch.format_override.pairAPlayer1/pairAPlayer2/pairBPlayer1/pairBPlayer2` (for 5-player teams like Team A & D).
  */
-export function findDuplicateRosterPlayers(teamPairs = []) {
+export function resolveSubMatchPairPlayers(subMatch, pair, sideKey = 'a') {
+    if (!pair) return null;
+    const ov = subMatch?.format_override;
+    const isB = String(sideKey || 'a').toLowerCase() === 'b';
+    const p1Key = isB ? 'pairBPlayer1' : 'pairAPlayer1';
+    const p2Key = isB ? 'pairBPlayer2' : 'pairAPlayer2';
+    const ovP1 = typeof ov?.[p1Key] === 'string' ? ov[p1Key].trim() : '';
+    const ovP2 = typeof ov?.[p2Key] === 'string' ? ov[p2Key].trim() : '';
+    return {
+        ...pair,
+        player_1: ovP1 || pair.player_1 || '',
+        player_2: ovP2 || pair.player_2 || '',
+        hasFlexibleOverride: Boolean(ovP1 || ovP2)
+    };
+}
+
+/**
+ * Detects duplicate player names assigned in the wrong places:
+ * - Same player in both slots of the SAME pair (e.g. A1 player_1 === A1 player_2)
+ * - Same player assigned across DIFFERENT teams (e.g. Team A and Team B)
+ * Allows the same player to appear in multiple levels within the SAME team (5-player team rule).
+ */
+export function findDuplicateRosterPlayers(teamPairs = [], options = {}) {
+    const allowSameTeamMultiLevel = options.allowSameTeamMultiLevel !== false;
     const seen = new Map();
     const duplicates = [];
 
     for (const pair of teamPairs || []) {
         const slotName = pair?.pair_label || `L${pair?.level_index || '?'}`;
+        const teamId = String(pair?.team_id || '');
+        const p1 = String(pair?.player_1 || '').trim();
+        const p2 = String(pair?.player_2 || '').trim();
+
+        if (p1 && p2 && p1.toLowerCase() === p2.toLowerCase()) {
+            duplicates.push({ name: p1, slots: [`${slotName} (trùng 2 vị trí trong cùng 1 cặp)`] });
+            continue;
+        }
+
         for (const field of ['player_1', 'player_2']) {
             const name = String(pair?.[field] || '').trim();
             if (!name) continue;
             const key = name.toLowerCase();
             if (!seen.has(key)) {
-                seen.set(key, { name, slots: [slotName] });
+                seen.set(key, { name, teamId, slots: [slotName] });
             } else {
                 const entry = seen.get(key);
-                entry.slots.push(slotName);
-                if (entry.slots.length === 2) {
-                    duplicates.push(entry);
+                const isDifferentTeam = Boolean(teamId && entry.teamId && teamId !== entry.teamId);
+                if (!allowSameTeamMultiLevel || isDifferentTeam || !teamId || !entry.teamId) {
+                    entry.slots.push(slotName);
+                    if (entry.slots.length === 2) {
+                        duplicates.push({ name: entry.name, slots: entry.slots });
+                    }
                 }
             }
         }
@@ -1665,7 +1894,13 @@ export function calculatePairLeaderboard(teams, teamPairs, teamMatches, subMatch
     });
 
     rows.sort((x, y) => {
+        if ((y.matchPoints ?? y.wins * 3) !== (x.matchPoints ?? x.wins * 3)) {
+            return (y.matchPoints ?? y.wins * 3) - (x.matchPoints ?? x.wins * 3);
+        }
         if (y.wins !== x.wins) return y.wins - x.wins;
+        if (x.avgMatchDurationSeconds !== null && y.avgMatchDurationSeconds !== null && x.avgMatchDurationSeconds !== y.avgMatchDurationSeconds) {
+            return x.avgMatchDurationSeconds - y.avgMatchDurationSeconds;
+        }
         if (y.pointDiff !== x.pointDiff) return y.pointDiff - x.pointDiff;
         if (y.setDiff !== x.setDiff) return y.setDiff - x.setDiff;
         if (y.pointsFor !== x.pointsFor) return y.pointsFor - x.pointsFor;
@@ -1740,8 +1975,10 @@ export function calculatePlayerLeaderboard(teams, teamPairs, teamMatches, subMat
                 continue;
             }
 
-            const pairA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
-            const pairB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
+            const rawPairA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
+            const rawPairB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
+            const pairA = resolveSubMatchPairPlayers(sm, rawPairA, 'a');
+            const pairB = resolveSubMatchPairPlayers(sm, rawPairB, 'b');
             const scoreSummary = (ev.sets || []).map((s) => `${s.a}-${s.b}`).join(', ');
             const levelName = config.levelNames[sm.level_index - 1] || `Level ${sm.level_index}`;
 

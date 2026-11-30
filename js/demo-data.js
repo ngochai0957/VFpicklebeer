@@ -15,7 +15,8 @@ export function createInitialDemoState(tournamentId = 'main') {
             bestOf: 3,
             pointsPerSet: 11,
             winByTwo: true,
-            pointCap: 0,
+            pointCap: 15,
+            switchCourtAtPoint: 6,
             levelsCount: 3,
             levelNames: ['Level 1', 'Level 2', 'Level 3'],
             doubleRoundRobin: false
@@ -241,6 +242,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 19,
                 setPlayerStats: [
                     { a1: { points: 7, errors: 4 }, a2: { points: 4, errors: 3 }, b1: { points: 4, errors: 6 }, b2: { points: 3, errors: 5 } },
                     { a1: { points: 7, errors: 4 }, a2: { points: 4, errors: 4 }, b1: { points: 5, errors: 6 }, b2: { points: 3, errors: 5 } }
@@ -257,6 +259,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 27,
                 setPlayerStats: [
                     { a1: { points: 5, errors: 6 }, a2: { points: 3, errors: 5 }, b1: { points: 7, errors: 4 }, b2: { points: 4, errors: 4 } },
                     { a1: { points: 6, errors: 5 }, a2: { points: 5, errors: 4 }, b1: { points: 5, errors: 6 }, b2: { points: 4, errors: 5 } },
@@ -274,6 +277,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 20,
                 setPlayerStats: [
                     { a1: { points: 6, errors: 5 }, a2: { points: 5, errors: 4 }, b1: { points: 5, errors: 6 }, b2: { points: 4, errors: 5 } },
                     { a1: { points: 7, errors: 3 }, a2: { points: 4, errors: 3 }, b1: { points: 4, errors: 6 }, b2: { points: 2, errors: 5 } }
@@ -292,6 +296,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 28,
                 setPlayerStats: [
                     { a1: { points: 7, errors: 3 }, a2: { points: 4, errors: 2 }, b1: { points: 3, errors: 6 }, b2: { points: 2, errors: 5 } },
                     { a1: { points: 5, errors: 6 }, a2: { points: 4, errors: 5 }, b1: { points: 6, errors: 5 }, b2: { points: 5, errors: 4 } },
@@ -309,6 +314,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 23,
                 setPlayerStats: [
                     { a1: { points: 6, errors: 5 }, a2: { points: 5, errors: 4 }, b1: { points: 6, errors: 6 }, b2: { points: 3, errors: 5 } },
                     { a1: { points: 7, errors: 5 }, a2: { points: 5, errors: 5 }, b1: { points: 6, errors: 6 }, b2: { points: 4, errors: 6 } }
@@ -325,6 +331,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 21,
                 setPlayerStats: [
                     { a1: { points: 4, errors: 6 }, a2: { points: 2, errors: 5 }, b1: { points: 7, errors: 3 }, b2: { points: 4, errors: 3 } },
                     { a1: { points: 5, errors: 6 }, a2: { points: 4, errors: 5 }, b1: { points: 6, errors: 5 }, b2: { points: 5, errors: 4 } }
@@ -343,6 +350,7 @@ export function createInitialDemoState(tournamentId = 'main') {
             status: 'completed',
             winner_override: null,
             format_override: {
+                durationMinutes: 22,
                 setPlayerStats: [
                     { a1: { points: 6, errors: 4 }, a2: { points: 5, errors: 4 }, b1: { points: 5, errors: 6 }, b2: { points: 3, errors: 5 } },
                     { a1: { points: 7, errors: 5 }, a2: { points: 4, errors: 4 }, b1: { points: 5, errors: 6 }, b2: { points: 4, errors: 5 } }

@@ -7533,6 +7533,93 @@ body.tv-mode .main-container {
     }
 }
 
+/* ── Basic 2-Team Set Score Editor ──────────────────────────────────────── */
+.basic-team-scorer-box {
+    padding: 12px;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 10px 10px;
+}
+
+.basic-switch-court-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 10px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: rgba(217, 119, 6, 0.12);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: #B45309;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.basic-team-score-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.basic-team-score-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--side-color, var(--primary));
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.basic-team-score-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.basic-team-score-names {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.basic-team-score-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.basic-score-step-btn {
+    width: 42px;
+    height: 40px;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+.basic-score-input {
+    width: 72px;
+    height: 40px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 800;
+    padding: 4px 6px;
+}
+
+@media (max-width: 520px) {
+    .basic-team-score-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+}
+
 @media print {
     .site-header,
     .filter-bar,
