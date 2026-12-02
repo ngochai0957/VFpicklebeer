@@ -1,6 +1,7 @@
 import { APP_CONFIG } from './config.js';
 import {
     SKILL_LEVEL_OPTIONS,
+    buildAllPlayersList,
     buildPlayerSelectOptionsHtml,
     buildRegisteredPlayerCatalog,
     escapeHtml,
@@ -12,6 +13,7 @@ import {
     getSkillLevelRank,
     getSubMatchDisplayOrder,
     getTeamMatchCourts,
+    isTrainingTeamMatch,
     normalizeConfig,
     normalizeLevelOrder,
     normalizeRallyState,
@@ -22,6 +24,7 @@ import {
     resolveCatalogPlayerValue,
     resolveSubMatchDivisionLabel,
     resolveSubMatchPairPlayers,
+    resolveTeamMatchDisplaySides,
     summarizeRegistrations
 } from './tournament-engine.js';
 
@@ -277,34 +280,42 @@ function renderScoreOperatorSubtab(state, adminState) {
         ? adminState.selectedMatchId
         : sortedMatches[0].id;
     const match = sortedMatches.find((m) => m.id === selectedId);
-    const teamA = teamsMap.get(match.team_a_id);
-    const teamB = teamsMap.get(match.team_b_id);
+    const { isTraining, teamA, teamB } = resolveTeamMatchDisplaySides(match, teamsMap, state.subMatches);
     const evalTm = evaluateTeamMatch(match, state.subMatches, config);
 
     const matchOptions = sortedMatches.map((m) => {
-        const tA = teamsMap.get(m.team_a_id);
-        const tB = teamsMap.get(m.team_b_id);
+        const sides = resolveTeamMatchDisplaySides(m, teamsMap, state.subMatches);
         const ev = evaluateTeamMatch(m, state.subMatches, config);
         const prefix = ev.effectiveStatus === 'live' ? '[LIVE] ' : (ev.effectiveStatus === 'completed' ? '[XONG] ' : '');
-        return `<option value="${escapeHtml(m.id)}" ${m.id === selectedId ? 'selected' : ''}>${prefix}${escapeHtml(m.round_name)}: ${escapeHtml(tA?.name || '?')} vs ${escapeHtml(tB?.name || '?')} (${ev.subWinsA}-${ev.subWinsB})</option>`;
+        const modePrefix = sides.isTraining ? '[ĐẤU TẬP] ' : '';
+        const scoreA = sides.isTraining && ev.subMatches.length === 1 ? ev.setsWonA : ev.subWinsA;
+        const scoreB = sides.isTraining && ev.subMatches.length === 1 ? ev.setsWonB : ev.subWinsB;
+        return `<option value="${escapeHtml(m.id)}" ${m.id === selectedId ? 'selected' : ''}>${prefix}${modePrefix}${escapeHtml(m.round_name)}: ${escapeHtml(sides.teamA?.name || '?')} vs ${escapeHtml(sides.teamB?.name || '?')} (${scoreA}-${scoreB})</option>`;
     }).join('');
 
     const totalSubs = evalTm.subMatches.length;
-    const allTeamAPairs = (state.teamPairs || [])
-        .filter((p) => p.team_id === match.team_a_id)
-        .sort((a, b) => a.level_index - b.level_index);
-    const allTeamBPairs = (state.teamPairs || [])
-        .filter((p) => p.team_id === match.team_b_id)
-        .sort((a, b) => a.level_index - b.level_index);
+    const allTeamAPairs = match.team_a_id
+        ? (state.teamPairs || [])
+            .filter((p) => p.team_id === match.team_a_id)
+            .sort((a, b) => a.level_index - b.level_index)
+        : [];
+    const allTeamBPairs = match.team_b_id
+        ? (state.teamPairs || [])
+            .filter((p) => p.team_id === match.team_b_id)
+            .sort((a, b) => a.level_index - b.level_index)
+        : [];
     const subCardsHtml = evalTm.subMatches.map((sm, idx) => {
         const subLvl = Number(sm.level_index) || 1;
-        const basePairA = allTeamAPairs.find((p) => Number(p.level_index) === subLvl)
-            || (sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null);
-        const basePairB = allTeamBPairs.find((p) => Number(p.level_index) === subLvl)
-            || (sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null);
+        const isTrainingSub = isTraining || sm?.format_override?.matchMode === 'training';
+        const basePairA = !isTrainingSub
+            ? (allTeamAPairs.find((p) => Number(p.level_index) === subLvl) || (sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null))
+            : null;
+        const basePairB = !isTrainingSub
+            ? (allTeamBPairs.find((p) => Number(p.level_index) === subLvl) || (sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null))
+            : null;
         const pairA = resolveSubMatchPairPlayers(sm, basePairA, 'a');
         const pairB = resolveSubMatchPairPlayers(sm, basePairB, 'b');
-        const levelName = config.levelNames[subLvl - 1] || `Level ${subLvl}`;
+        const levelName = isTrainingSub ? 'Đấu tập' : (config.levelNames[subLvl - 1] || `Level ${subLvl}`);
         const ev = sm.eval;
         const sets = Array.isArray(sm.sets) && sm.sets.length > 0 ? sm.sets : [{ a: 0, b: 0 }];
         const setStats = normalizeSetPlayerStats(sm.format_override?.setPlayerStats, sets.length);
@@ -313,10 +324,17 @@ function renderScoreOperatorSubtab(state, adminState) {
         const currentPts = sm.format_override?.pointsPerSet ? String(sm.format_override.pointsPerSet) : 'default';
         const hasCustomOrder = getSubMatchDisplayOrder(sm) !== null;
 
-        const pairACode = pairA?.pair_label || `${teamA?.code || 'A'}${sm.level_index}`;
-        const pairBCode = pairB?.pair_label || `${teamB?.code || 'B'}${sm.level_index}`;
-        const pairANames = pairA ? `${pairA.player_1}${pairA.player_2 ? ` / ${pairA.player_2}` : ' / ? (Linh hoạt)'}` : pairACode;
-        const pairBNames = pairB ? `${pairB.player_1}${pairB.player_2 ? ` / ${pairB.player_2}` : ' / ? (Linh hoạt)'}` : pairBCode;
+        const pairACode = pairA?.pair_label || `${teamA?.code || 'A'}${isTrainingSub ? '' : sm.level_index}`;
+        const pairBCode = pairB?.pair_label || `${teamB?.code || 'B'}${isTrainingSub ? '' : sm.level_index}`;
+        const formatPairNames = (p, code) => {
+            if (!p) return code;
+            const p1 = String(p.player_1 || '').trim();
+            const p2 = String(p.player_2 || '').trim();
+            if (isTrainingSub) return [p1, p2].filter(Boolean).join(' / ') || code;
+            return `${p1}${p2 ? ` / ${p2}` : ' / ? (Linh hoạt)'}`;
+        };
+        const pairANames = formatPairNames(pairA, pairACode);
+        const pairBNames = formatPairNames(pairB, pairBCode);
         const firstUnfinishedSetIdx = sets.findIndex((_, i) => !ev.sets[i]?.winner);
         const subStatus = ev.effectiveStatus || sm.status || 'upcoming';
 
@@ -468,7 +486,7 @@ function renderScoreOperatorSubtab(state, adminState) {
             <div class="scorer-sub-card status-${escapeHtml(subStatus)} lv-${lvlTier} ${isExpanded ? 'is-expanded' : 'is-collapsed'}">
                 <div class="scorer-sub-toprow">
                     <div class="scorer-sub-idgroup">
-                        <span class="scorer-num-badge ${hasCustomOrder ? 'is-custom' : ''}">Trận ${idx + 1}</span>
+                        <span class="scorer-num-badge ${hasCustomOrder ? 'is-custom' : ''}">${isTrainingSub ? 'Đấu tập' : `Trận ${idx + 1}`}</span>
                     </div>
                     <button
                         type="button"
@@ -555,7 +573,7 @@ function renderScoreOperatorSubtab(state, adminState) {
                         <strong>${escapeHtml(teamA?.name || 'Đội A')}</strong>
                     </div>
                     <span class="admin-tm-score tabular">
-                        ${evalTm.subWinsA} : ${evalTm.subWinsB}
+                        ${isTraining && evalTm.subMatches.length === 1 ? `${evalTm.setsWonA} : ${evalTm.setsWonB}` : `${evalTm.subWinsA} : ${evalTm.subWinsB}`}
                     </span>
                     <div class="admin-tm-side right">
                         <strong>${escapeHtml(teamB?.name || 'Đội B')}</strong>
@@ -718,10 +736,11 @@ function renderTeamsEditorSubtab(state, adminState) {
     `;
 }
 
-function renderScheduleEditorSubtab(state) {
+function renderScheduleEditorSubtab(state, adminState = {}) {
     const config = normalizeConfig(state.tournament?.config);
     const teams = [...(state.teams || [])].sort((a, b) => (a.seed_order ?? 0) - (b.seed_order ?? 0));
     const teamsMap = new Map(teams.map((t) => [t.id, t]));
+    const addMatchMode = adminState?.addMatchMode === 'training' ? 'training' : 'team';
 
     const teamAOptions = teams
         .map((t, idx) => `<option value="${escapeHtml(t.id)}" ${idx === 0 ? 'selected' : ''}>${escapeHtml(t.name)}</option>`)
@@ -729,6 +748,13 @@ function renderScheduleEditorSubtab(state) {
     const teamBOptions = teams
         .map((t, idx) => `<option value="${escapeHtml(t.id)}" ${(teams.length > 1 ? idx === 1 : idx === 0) ? 'selected' : ''}>${escapeHtml(t.name)}</option>`)
         .join('');
+
+    const allPlayers = buildAllPlayersList(state.teamPairs || [], adminState?.registrations || [], teams);
+    const buildAllPlayerOptionsHtml = () => (
+        '<option value="">— Chọn người chơi —</option>'
+        + allPlayers.map((p) => `<option value="${escapeHtml(p.value)}">${escapeHtml(p.label)}</option>`).join('')
+    );
+    const trainingPlayerOptionsHtml = buildAllPlayerOptionsHtml();
 
     const matches = [...(state.teamMatches || [])].sort((a, b) => {
         if ((a.stage || 'round_robin') !== (b.stage || 'round_robin')) {
@@ -738,8 +764,9 @@ function renderScheduleEditorSubtab(state) {
     });
 
     const listHtml = matches.map((tm) => {
-        const tA = teamsMap.get(tm.team_a_id);
-        const tB = teamsMap.get(tm.team_b_id);
+        const sides = resolveTeamMatchDisplaySides(tm, teamsMap, state.subMatches);
+        const tA = sides.teamA;
+        const tB = sides.teamB;
         const ev = evaluateTeamMatch(tm, state.subMatches, config);
         const courtsList = getTeamMatchCourts(ev.subMatches, tm);
         const courtSummary = courtsList.join(' · ');
@@ -751,19 +778,23 @@ function renderScheduleEditorSubtab(state) {
             : (tm.status === 'completed'
                 ? '<span class="tag tag-status-completed">Hoàn thành</span>'
                 : '<span class="tag tag-status-upcoming">Sắp đấu</span>');
+        const roundTagCls = sides.isTraining ? 'tag-training' : (tm.stage === 'playoff' ? 'tag-playoff' : 'tag-round');
+        const scoreDispA = sides.isTraining && ev.subMatches.length === 1 ? ev.setsWonA : ev.subWinsA;
+        const scoreDispB = sides.isTraining && ev.subMatches.length === 1 ? ev.setsWonB : ev.subWinsB;
 
         return `
             <div class="sched-match-card">
                 <div class="sched-match-row">
                     <div class="sched-match-info">
                         <div class="sched-match-top">
-                            <span class="tag ${tm.stage === 'playoff' ? 'tag-playoff' : 'tag-round'}">${escapeHtml(tm.round_name)}</span>
+                            <span class="tag ${roundTagCls}">${escapeHtml(tm.round_name)}</span>
+                            ${sides.isTraining ? '<span class="tag tag-training-pill">Training</span>' : ''}
                             ${statusTag}
                             ${metaText ? `<span class="sched-match-meta">${escapeHtml(metaText)}</span>` : ''}
                         </div>
                         <div class="sched-match-teams">
                             <strong class="sched-team-name">${escapeHtml(tA?.name || '?')}</strong>
-                            <span class="sched-score-pill tabular">${ev.subWinsA} – ${ev.subWinsB}</span>
+                            <span class="sched-score-pill tabular">${scoreDispA} – ${scoreDispB}</span>
                             <strong class="sched-team-name">${escapeHtml(tB?.name || '?')}</strong>
                         </div>
                     </div>
@@ -806,6 +837,90 @@ function renderScheduleEditorSubtab(state) {
         `;
     }).join('');
 
+    const customMatchFieldsHtml = addMatchMode === 'training'
+        ? `
+            <div class="sched-add-row-training-head">
+                <div class="sched-field">
+                    <label class="form-label" for="sched-round-name">Tên trận đấu tập</label>
+                    <input id="sched-round-name" name="round_name" class="form-input" required value="Đấu tập" placeholder="VD: Đấu tập, Giao hữu">
+                </div>
+                <div class="sched-field">
+                    <label class="form-label" for="sched-training-bestof">Thể thức Set</label>
+                    <select id="sched-training-bestof" name="training_bestof" class="form-select">
+                        <option value="default">Theo giải (Bo${config.bestOf})</option>
+                        <option value="1">1 Set (Bo1)</option>
+                        <option value="3">3 Set thắng 2 (Bo3)</option>
+                        <option value="5">5 Set thắng 3 (Bo5)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="sched-training-grid">
+                <div class="sched-training-side side-a">
+                    <div class="sched-training-side-head">
+                        <span class="team-code-dot sm" style="background:#2563EB">T1</span>
+                        <strong>Đội 1 (2 Player tự do)</strong>
+                    </div>
+                    <div class="sched-training-players">
+                        <div class="sched-field">
+                            <label class="form-label" for="sched-train-a1">Player 1 *</label>
+                            <select id="sched-train-a1" name="train_a_p1" class="form-select" required>
+                                ${trainingPlayerOptionsHtml}
+                            </select>
+                        </div>
+                        <div class="sched-field">
+                            <label class="form-label" for="sched-train-a2">Player 2</label>
+                            <select id="sched-train-a2" name="train_a_p2" class="form-select">
+                                ${trainingPlayerOptionsHtml}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="sched-training-side side-b">
+                    <div class="sched-training-side-head">
+                        <span class="team-code-dot sm" style="background:#EA580C">T2</span>
+                        <strong>Đội 2 (2 Player tự do)</strong>
+                    </div>
+                    <div class="sched-training-players">
+                        <div class="sched-field">
+                            <label class="form-label" for="sched-train-b1">Player 1 *</label>
+                            <select id="sched-train-b1" name="train_b_p1" class="form-select" required>
+                                ${trainingPlayerOptionsHtml}
+                            </select>
+                        </div>
+                        <div class="sched-field">
+                            <label class="form-label" for="sched-train-b2">Player 2</label>
+                            <select id="sched-train-b2" name="train_b_p2" class="form-select">
+                                ${trainingPlayerOptionsHtml}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `
+        : `
+            <div class="sched-add-row-1">
+                <div class="sched-field">
+                    <label class="form-label" for="sched-round-name">Trận đấu</label>
+                    <input id="sched-round-name" name="round_name" class="form-input" required value="Chung kết" placeholder="VD: Bán kết 1, Chung kết">
+                </div>
+                <div class="sched-field">
+                    <label class="form-label" for="sched-stage">Giai đoạn</label>
+                    <select id="sched-stage" name="stage" class="form-select">
+                        <option value="playoff">Chung kết</option>
+                        <option value="round_robin">Vòng tròn</option>
+                    </select>
+                </div>
+                <div class="sched-field">
+                    <label class="form-label" for="sched-team-a">Đội 1</label>
+                    <select id="sched-team-a" name="team_a_id" class="form-select" required>${teamAOptions}</select>
+                </div>
+                <div class="sched-field">
+                    <label class="form-label" for="sched-team-b">Đội 2</label>
+                    <select id="sched-team-b" name="team_b_id" class="form-select" required>${teamBOptions}</select>
+                </div>
+            </div>
+        `;
+
     return `
         <div class="sched-admin-wrap">
             <form id="admin-generate-rr-form" class="sched-rr-bar">
@@ -825,29 +940,14 @@ function renderScheduleEditorSubtab(state) {
             <div class="card card-pad sched-add-card">
                 <div class="sched-card-head">
                     <h3 class="sched-card-title">Tạo trận đấu tùy chỉnh</h3>
+                    <div class="sched-mode-toggle" role="group" aria-label="Loại trận tùy chỉnh">
+                        <button type="button" class="sched-mode-btn ${addMatchMode === 'team' ? 'active' : ''}" data-action="set-add-match-mode" data-mode="team" aria-pressed="${addMatchMode === 'team' ? 'true' : 'false'}">Team Match</button>
+                        <button type="button" class="sched-mode-btn ${addMatchMode === 'training' ? 'active' : ''}" data-action="set-add-match-mode" data-mode="training" aria-pressed="${addMatchMode === 'training' ? 'true' : 'false'}">Training (Đấu tập)</button>
+                    </div>
                 </div>
                 <form id="admin-add-match-form" class="sched-add-form">
-                    <div class="sched-add-row-1">
-                        <div class="sched-field">
-                            <label class="form-label" for="sched-round-name">Trận đấu</label>
-                            <input id="sched-round-name" name="round_name" class="form-input" required value="Chung kết" placeholder="VD: Bán kết 1, Chung kết">
-                        </div>
-                        <div class="sched-field">
-                            <label class="form-label" for="sched-stage">Giai đoạn</label>
-                            <select id="sched-stage" name="stage" class="form-select">
-                                <option value="playoff">Chung kết</option>
-                                <option value="round_robin">Vòng tròn</option>
-                            </select>
-                        </div>
-                        <div class="sched-field">
-                            <label class="form-label" for="sched-team-a">Đội 1</label>
-                            <select id="sched-team-a" name="team_a_id" class="form-select" required>${teamAOptions}</select>
-                        </div>
-                        <div class="sched-field">
-                            <label class="form-label" for="sched-team-b">Đội 2</label>
-                            <select id="sched-team-b" name="team_b_id" class="form-select" required>${teamBOptions}</select>
-                        </div>
-                    </div>
+                    <input type="hidden" name="match_mode" value="${escapeHtml(addMatchMode)}">
+                    ${customMatchFieldsHtml}
                     <div class="sched-add-row-2">
                         <div class="sched-field">
                             <label class="form-label" for="sched-date">Ngày thi đấu</label>
@@ -859,7 +959,7 @@ function renderScheduleEditorSubtab(state) {
                         </div>
                         <div class="sched-field">
                             <label class="form-label" for="sched-court">Sân</label>
-                            <input id="sched-court" name="court" class="form-input" value="Sân Trung Tâm">
+                            <input id="sched-court" name="court" class="form-input" value="${addMatchMode === 'training' ? 'Sân Tập' : 'Sân Trung Tâm'}">
                         </div>
                         <div class="sched-add-action">
                             <button type="submit" class="btn btn-primary sched-add-btn">+ Thêm trận</button>
@@ -939,12 +1039,16 @@ function renderSettingsSubtab(state, storeMode) {
                                 <input id="set-t-pts" name="pointsPerSet" type="number" min="1" max="50" class="form-input" value="${config.pointsPerSet}">
                             </div>
                             <div class="settings-field">
-                                <label class="form-label" for="set-t-cap">Điểm trần (tối đa 15, 0 = mở)</label>
+                                <label class="form-label" for="set-t-cap">Điểm trần (chạm là WIN)</label>
                                 <input id="set-t-cap" name="pointCap" type="number" min="0" max="60" class="form-input" value="${config.pointCap}">
                             </div>
                             <div class="settings-field">
                                 <label class="form-label" for="set-t-switch">Đổi sân khi đạt điểm (0 = tắt)</label>
                                 <input id="set-t-switch" name="switchCourtAtPoint" type="number" min="0" max="30" class="form-input" value="${config.switchCourtAtPoint ?? 6}">
+                            </div>
+                            <div class="settings-field">
+                                <label class="form-label" for="set-t-pts-win">Điểm thắng / Trận (VD: 1 hoặc 3)</label>
+                                <input id="set-t-pts-win" name="pointsPerWin" type="number" min="1" max="20" class="form-input" value="${config.pointsPerWin}">
                             </div>
                         </div>
 
@@ -957,29 +1061,6 @@ function renderSettingsSubtab(state, storeMode) {
                             <span class="form-label">Tên gọi các Level</span>
                             <div class="settings-levels-grid">
                                 ${levelInputs}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="settings-section">
-                        <div class="settings-section-title">Thống kê &amp; Vinh danh</div>
-                        <div class="settings-row-2">
-                            <div class="settings-field">
-                                <label class="form-label" for="set-t-awards-vis">Chế độ hiển thị</label>
-                                <select id="set-t-awards-vis" class="form-select" name="awardsVisibility">
-                                    <option value="public" ${config.awardsVisibility === 'public' ? 'selected' : ''}>Công khai</option>
-                                    <option value="anonymous" ${config.awardsVisibility === 'anonymous' ? 'selected' : ''}>Ẩn danh</option>
-                                    <option value="hidden" ${config.awardsVisibility === 'hidden' ? 'selected' : ''}>Chỉ Admin xem</option>
-                                </select>
-                            </div>
-                            <div class="settings-field">
-                                <label class="form-label" for="set-t-awards-limit">Top hiển thị 3 giải tinh thần</label>
-                                <select id="set-t-awards-limit" class="form-select" name="awardsTopLimit">
-                                    <option value="3" ${config.awardsTopLimit === 3 ? 'selected' : ''}>Top 3</option>
-                                    <option value="5" ${config.awardsTopLimit === 5 ? 'selected' : ''}>Top 5 (Mặc định)</option>
-                                    <option value="10" ${config.awardsTopLimit === 10 ? 'selected' : ''}>Top 10</option>
-                                    <option value="0" ${config.awardsTopLimit === 0 ? 'selected' : ''}>Hiển thị tất cả</option>
-                                </select>
                             </div>
                         </div>
                     </div>
@@ -1273,7 +1354,7 @@ export function renderAdminTab(state, adminState, storeMode) {
     if (subtab === 'scores') bodyHtml = renderScoreOperatorSubtab(state, adminState);
     else if (subtab === 'registrations') bodyHtml = renderRegistrationsSubtab(state, adminState, storeMode);
     else if (subtab === 'teams') bodyHtml = renderTeamsEditorSubtab(state, adminState);
-    else if (subtab === 'schedule') bodyHtml = renderScheduleEditorSubtab(state);
+    else if (subtab === 'schedule') bodyHtml = renderScheduleEditorSubtab(state, adminState);
     else if (subtab === 'settings') bodyHtml = renderSettingsSubtab(state, storeMode);
 
     return `

@@ -8,11 +8,13 @@ import {
     anonymizeAwardsLeaderboards,
     applyCourtDragDrop,
     applyRallyOutcomeToSet,
+    buildAllPlayersList,
     buildCourtBoard,
     buildPlayerSelectOptionsHtml,
     buildRegisteredPlayerCatalog,
     buildResizedRoster,
     buildTeamMatchSubMatches,
+    buildTrainingMatchSubMatch,
     calculatePairLeaderboard,
     calculatePlayerLeaderboard,
     calculateStandings,
@@ -29,6 +31,7 @@ import {
     getLevelOrderPresets,
     getSubMatchDurationSeconds,
     isDefaultLevelOrder,
+    isTrainingTeamMatch,
     normalizeConfig,
     normalizeLevelOrder,
     normalizeRallyState,
@@ -40,6 +43,7 @@ import {
     resolveSubMatchDivisionLabel,
     resolveSubMatchPairPlayers,
     resolveSubMatchSchedule,
+    resolveTeamMatchDisplaySides,
     sanitizeRegistrationPayload,
     selectRallyRole,
     summarizeRegistrations,
@@ -375,7 +379,8 @@ test('Admin UI renders all 4 subtabs and clean password-only login modal', () =>
 
     const settingsHtml = renderAdminTab(state, { subtab: 'settings' }, 'supabase');
     assert.ok(settingsHtml.includes('id="admin-settings-form"'));
-    assert.ok(settingsHtml.includes('class="form-select" name="awardsVisibility"'));
+    assert.equal(settingsHtml.includes('name="awardsVisibility"'), false);
+    assert.equal(settingsHtml.includes('Thống kê &amp; Vinh danh'), false);
     assert.ok(settingsHtml.includes('data-action="export-json"'));
     assert.ok(settingsHtml.includes('id="admin-import-json-input"'));
     assert.ok(settingsHtml.includes('data-action="reset-demo"'));
@@ -1341,4 +1346,125 @@ test('customizable level court entry order and cross-level team pairings in auto
     const sub3ToolbarHtml = scoresTabHtml.slice(sub3BlockStart, sub3BlockEnd);
     assert.equal(sub3ToolbarHtml.includes('data-field="pairAPlayer2"'), false);
     assert.equal(sub3ToolbarHtml.includes('data-field="pairBPlayer2"'), false);
+});
+
+test('custom Training match option (cross-team 2-player selection) and flexible pointsPerWin setting', () => {
+    const state = createInitialDemoState('main');
+
+    // 1. Flexible pointsPerWin (e.g. 1 point per win vs 3 points per win)
+    assert.equal(normalizeConfig({ pointsPerWin: 1 }).pointsPerWin, 1);
+    assert.equal(normalizeConfig({ pointsPerWin: 3 }).pointsPerWin, 3);
+    assert.equal(normalizeConfig({ pointsPerWin: 0 }).pointsPerWin, 3);
+
+    const standings3 = calculateStandings(state.teams, state.teamMatches, state.subMatches, { ...state.tournament.config, pointsPerWin: 3 });
+    const standings1 = calculateStandings(state.teams, state.teamMatches, state.subMatches, { ...state.tournament.config, pointsPerWin: 1 });
+    const topTeam3 = standings3[0];
+    const topTeam1 = standings1.find((r) => r.team.id === topTeam3.team.id);
+    assert.equal(topTeam3.leaguePoints, topTeam3.teamMatchWins * 3);
+    assert.equal(topTeam1.leaguePoints, topTeam1.teamMatchWins * 1);
+
+    const state1Pt = {
+        ...state,
+        tournament: { ...state.tournament, config: { ...state.tournament.config, pointsPerWin: 1 } }
+    };
+    const standings1Html = renderStandingsTab(state1Pt, false);
+    const rules1Html = renderRulesTab(state1Pt);
+    const settings1Html = renderAdminTab(state1Pt, { subtab: 'settings' }, 'local');
+    assert.ok(standings1Html.includes('Thắng 1 trận = 1 điểm'));
+    assert.ok(rules1Html.includes('Thắng 1 trận = 1 điểm'));
+    assert.ok(settings1Html.includes('id="set-t-pts-win"'));
+    assert.ok(settings1Html.includes('name="pointsPerWin"'));
+    assert.ok(settings1Html.includes('value="1"'));
+
+    // 2. All-players catalog for Training match dropdowns (merges registrations + teamPairs)
+    const allPlayers = buildAllPlayersList(state.teamPairs, [
+        { id: 'reg_extra', full_name: 'Khách Mời Giao Hữu', display_name: 'Khách Mời', skill_level: 'Lv2 - Dui dẻ sương sương', status: 'approved' }
+    ], state.teams);
+    assert.ok(allPlayers.some((p) => p.value === 'Minh Khôi' && p.teamCode === 'Team A'));
+    assert.ok(allPlayers.some((p) => p.value === 'Đức Thịnh' && p.teamCode === 'Team B'));
+    assert.ok(allPlayers.some((p) => p.value === 'Khách Mời'));
+
+    // 3. Admin Schedule subtab shows Team Match / Training mode toggle and 4 all-player selects in Training mode
+    const schedTeamHtml = renderAdminTab(state, { subtab: 'schedule', addMatchMode: 'team' }, 'local');
+    assert.ok(schedTeamHtml.includes('data-action="set-add-match-mode" data-mode="training"'));
+    assert.ok(schedTeamHtml.includes('id="sched-team-a"'));
+    assert.equal(schedTeamHtml.includes('id="sched-train-a1"'), false);
+
+    const schedTrainHtml = renderAdminTab(state, {
+        subtab: 'schedule',
+        addMatchMode: 'training',
+        registrations: [{ id: 'reg_extra', full_name: 'Khách Mời Giao Hữu', display_name: 'Khách Mời', skill_level: 'Lv2 - Dui dẻ sương sương', status: 'approved' }]
+    }, 'local');
+    assert.ok(schedTrainHtml.includes('name="match_mode" value="training"'));
+    assert.ok(schedTrainHtml.includes('id="sched-train-a1"'));
+    assert.ok(schedTrainHtml.includes('id="sched-train-a2"'));
+    assert.ok(schedTrainHtml.includes('id="sched-train-b1"'));
+    assert.ok(schedTrainHtml.includes('id="sched-train-b2"'));
+    assert.ok(schedTrainHtml.includes('value="Minh Khôi"'));
+    assert.ok(schedTrainHtml.includes('value="Đức Thịnh"'));
+    assert.ok(schedTrainHtml.includes('value="Khách Mời"'));
+
+    // 4. Training match record renders across Admin & Public UI without affecting official league standings
+    const trainTm = {
+        id: 'tm_training_demo1',
+        tournament_id: 'main',
+        round_number: 99,
+        round_name: 'Đấu tập buổi chiều',
+        stage: 'playoff',
+        team_a_id: null,
+        team_b_id: null,
+        court: 'Sân Tập 1',
+        scheduled_time: '2026-12-02 · 17:00',
+        status: 'live',
+        sort_order: 99,
+        note: ''
+    };
+    const trainSub = buildTrainingMatchSubMatch(trainTm.id, {
+        pairAPlayer1: 'Minh Khôi',
+        pairAPlayer2: 'Đức Thịnh',
+        pairBPlayer1: 'Thanh Tùng',
+        pairBPlayer2: 'Hữu Phước',
+        bestOf: 3
+    });
+    trainSub.status = 'live';
+    trainSub.sets = [{ a: 11, b: 8 }, { a: 6, b: 4 }];
+
+    state.teamMatches.push(trainTm);
+    state.subMatches.push(trainSub);
+
+    assert.equal(isTrainingTeamMatch(trainTm, state.subMatches), true);
+    const teamsMap = new Map(state.teams.map((t) => [t.id, t]));
+    const sides = resolveTeamMatchDisplaySides(trainTm, teamsMap, state.subMatches);
+    assert.equal(sides.isTraining, true);
+    assert.equal(sides.teamA.name, 'Minh Khôi / Đức Thịnh');
+    assert.equal(sides.teamB.name, 'Thanh Tùng / Hữu Phước');
+
+    const resolvedPairA = resolveSubMatchPairPlayers(trainSub, null, 'a');
+    assert.equal(resolvedPairA.player_1, 'Minh Khôi');
+    assert.equal(resolvedPairA.player_2, 'Đức Thịnh');
+
+    // League standings are completely unaffected by Training matches
+    const standingsAfterTraining = calculateStandings(state.teams, state.teamMatches, state.subMatches, { ...state.tournament.config, pointsPerWin: 3 });
+    assert.deepEqual(
+        standingsAfterTraining.map((r) => ({ id: r.team.id, pts: r.leaguePoints, w: r.teamMatchWins })),
+        standings3.map((r) => ({ id: r.team.id, pts: r.leaguePoints, w: r.teamMatchWins }))
+    );
+
+    const matchesHtml = renderMatchesTab(state, { status: 'all', round: 'all', teamId: 'all', query: 'Hữu Phước' }, false);
+    assert.ok(matchesHtml.includes('Đấu tập buổi chiều'));
+    assert.ok(matchesHtml.includes('Minh Khôi / Đức Thịnh'));
+    assert.ok(matchesHtml.includes('Thanh Tùng / Hữu Phước'));
+    assert.ok(matchesHtml.includes('Training'));
+
+    const detailModalHtml = renderTeamMatchDetailModal(trainTm.id, state, false);
+    assert.ok(detailModalHtml.includes('Minh Khôi / Đức Thịnh vs Thanh Tùng / Hữu Phước'));
+
+    const scoreAdminHtml = renderAdminTab(state, {
+        subtab: 'scores',
+        selectedMatchId: trainTm.id,
+        expandedSubs: { [trainSub.id]: true }
+    }, 'local');
+    assert.ok(scoreAdminHtml.includes('[ĐẤU TẬP]'));
+    assert.ok(scoreAdminHtml.includes('Minh Khôi / Đức Thịnh'));
+    assert.ok(scoreAdminHtml.includes('Thanh Tùng / Hữu Phước'));
 });

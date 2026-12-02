@@ -192,6 +192,7 @@ class LocalStore {
         });
 
         for (const tm of state.teamMatches) {
+            if (!tm.team_a_id || !tm.team_b_id || String(tm.id || '').startsWith('tm_training_')) continue;
             const existingTmSubs = state.subMatches.filter((sm) => sm.team_match_id === tm.id);
             for (let lvl = 1; lvl <= levelsCount; lvl++) {
                 const exists = existingTmSubs.find((sm) => sm.level_index === lvl);
@@ -605,6 +606,7 @@ class SupabaseStore {
 
         const subUpserts = [];
         for (const tm of state.teamMatches) {
+            if (!tm.team_a_id || !tm.team_b_id || String(tm.id || '').startsWith('tm_training_')) continue;
             const existingTmSubs = state.subMatches.filter((sm) => sm.team_match_id === tm.id);
             for (let lvl = 1; lvl <= levelsCount; lvl++) {
                 const existing = existingTmSubs.find((sm) => sm.level_index === lvl);

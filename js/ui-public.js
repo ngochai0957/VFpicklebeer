@@ -13,12 +13,14 @@ import {
     getSubMatchDisplayOrder,
     getSubMatchStatusRank,
     getTeamMatchCourts,
+    isTrainingTeamMatch,
     normalizeConfig,
     normalizeSetPlayerStats,
     normalizeSetRallyLogs,
     resolveSubMatchDivisionLabel,
     resolveSubMatchPairPlayers,
     resolveSubMatchSchedule,
+    resolveTeamMatchDisplaySides,
     summarizeSetRallyLog
 } from './tournament-engine.js';
 
@@ -119,8 +121,7 @@ function buildPpaPairRowHtml({
 
 export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) {
     const { teamsMap, pairsMap, subMatches, config } = context;
-    const teamA = teamsMap.get(tm.team_a_id);
-    const teamB = teamsMap.get(tm.team_b_id);
+    const { isTraining, teamA, teamB } = resolveTeamMatchDisplaySides(tm, teamsMap, subMatches);
     if (!teamA || !teamB) return '';
 
     const evalTm = evaluateTeamMatch(tm, subMatches, config);
@@ -155,13 +156,16 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
     const allPairs = Array.from(pairsMap.values());
     const rowsHtml = visibleSubs.map((sm) => {
         const subLvl = Number(sm.level_index) || 1;
-        const rawPairA = allPairs.find((p) => p.team_id === tm.team_a_id && Number(p.level_index) === subLvl)
-            || (sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null);
-        const rawPairB = allPairs.find((p) => p.team_id === tm.team_b_id && Number(p.level_index) === subLvl)
-            || (sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null);
+        const isTrainingSub = isTraining || sm?.format_override?.matchMode === 'training';
+        const rawPairA = !isTrainingSub
+            ? (allPairs.find((p) => p.team_id === tm.team_a_id && Number(p.level_index) === subLvl) || (sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null))
+            : null;
+        const rawPairB = !isTrainingSub
+            ? (allPairs.find((p) => p.team_id === tm.team_b_id && Number(p.level_index) === subLvl) || (sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null))
+            : null;
         const pairA = resolveSubMatchPairPlayers(sm, rawPairA, 'a');
         const pairB = resolveSubMatchPairPlayers(sm, rawPairB, 'b');
-        const levelLabel = config.levelNames[subLvl - 1] || `Level ${subLvl}`;
+        const levelLabel = isTrainingSub ? 'Đấu tập' : (config.levelNames[subLvl - 1] || `Level ${subLvl}`);
         const ev = sm.eval;
         const st = ev.effectiveStatus;
         const isSubLive = st === 'live';
@@ -315,10 +319,13 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
     const compactSummary = Boolean(options.compactSummary);
     const searchQuery = String(options.searchQuery || '').trim();
 
-    const leadingA = evalTm.winner === 'A' || evalTm.subWinsA > evalTm.subWinsB;
-    const leadingB = evalTm.winner === 'B' || evalTm.subWinsB > evalTm.subWinsA;
-    const trailingA = evalTm.winner === 'B' || evalTm.subWinsA < evalTm.subWinsB;
-    const trailingB = evalTm.winner === 'A' || evalTm.subWinsB < evalTm.subWinsA;
+    const headScoreA = isTraining && evalTm.subMatches.length === 1 ? evalTm.setsWonA : evalTm.subWinsA;
+    const headScoreB = isTraining && evalTm.subMatches.length === 1 ? evalTm.setsWonB : evalTm.subWinsB;
+    const leadingA = evalTm.winner === 'A' || headScoreA > headScoreB;
+    const leadingB = evalTm.winner === 'B' || headScoreB > headScoreA;
+    const trailingA = evalTm.winner === 'B' || headScoreA < headScoreB;
+    const trailingB = evalTm.winner === 'A' || headScoreB < headScoreA;
+    const roundBadgeCls = isTraining ? 'tag-training' : (tm.stage === 'playoff' ? 'tag-playoff' : 'tag-round');
 
     const buildScoreboardRowsHtml = () => `
         <span class="sr-only">Tỉ số đội</span>
@@ -328,7 +335,7 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
                 <span class="tm-side-name" title="${escapeHtml(teamA.name)}">${escapeHtml(teamA.name)}</span>
                 ${evalTm.winner === 'A' ? '<span class="tm-winner-tag">Thắng</span>' : ''}
             </div>
-            <span class="tm-side-score tabular ${leadingA ? 'is-leading' : (trailingA ? 'is-trailing' : '')}">${evalTm.subWinsA}</span>
+            <span class="tm-side-score tabular ${leadingA ? 'is-leading' : (trailingA ? 'is-trailing' : '')}">${headScoreA}</span>
         </div>
         <div class="tm-score-row ${evalTm.winner === 'B' ? 'winner' : ''}">
             <div class="tm-side">
@@ -336,7 +343,7 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
                 <span class="tm-side-name" title="${escapeHtml(teamB.name)}">${escapeHtml(teamB.name)}</span>
                 ${evalTm.winner === 'B' ? '<span class="tm-winner-tag">Thắng</span>' : ''}
             </div>
-            <span class="tm-side-score tabular ${leadingB ? 'is-leading' : (trailingB ? 'is-trailing' : '')}">${evalTm.subWinsB}</span>
+            <span class="tm-side-score tabular ${leadingB ? 'is-leading' : (trailingB ? 'is-trailing' : '')}">${headScoreB}</span>
         </div>
     `;
 
@@ -363,7 +370,8 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
             <article class="tm-card tm-card-compact ${isLive ? 'is-live' : ''}">
                 <div class="tm-card-top">
                     <div class="tm-meta">
-                        <span class="tag ${tm.stage === 'playoff' ? 'tag-playoff' : 'tag-round'}">${escapeHtml(tm.round_name)}</span>
+                        <span class="tag ${roundBadgeCls}">${escapeHtml(tm.round_name)}</span>
+                        ${isTraining ? '<span class="tag tag-training-pill">Training</span>' : ''}
                         ${headerCourtText ? `<span>${escapeHtml(headerCourtText)}</span>` : ''}
                         ${headerSchedText ? `<span>· ${escapeHtml(headerSchedText)}</span>` : ''}
                     </div>
@@ -394,7 +402,8 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
         <article class="tm-card ${isLive ? 'is-live' : ''}">
             <div class="tm-card-top">
                 <div class="tm-meta">
-                    <span class="tag ${tm.stage === 'playoff' ? 'tag-playoff' : 'tag-round'}">${escapeHtml(tm.round_name)}</span>
+                    <span class="tag ${roundBadgeCls}">${escapeHtml(tm.round_name)}</span>
+                    ${isTraining ? '<span class="tag tag-training-pill">Training</span>' : ''}
                     ${headerCourtText ? `<span>${escapeHtml(headerCourtText)}</span>` : ''}
                     ${headerSchedText ? `<span>· ${escapeHtml(headerSchedText)}</span>` : ''}
                 </div>
@@ -444,12 +453,13 @@ export function renderLiveSpotlight(state, isAdmin, compact = true) {
     }
 
     const miniCardsHtml = liveMatches.map((tm) => {
-        const teamA = teamsMap.get(tm.team_a_id);
-        const teamB = teamsMap.get(tm.team_b_id);
+        const { isTraining, teamA, teamB } = resolveTeamMatchDisplaySides(tm, teamsMap, state.subMatches);
         if (!teamA || !teamB) return '';
         const evalTm = evaluateTeamMatch(tm, state.subMatches, config);
-        const leadingA = evalTm.subWinsA > evalTm.subWinsB;
-        const leadingB = evalTm.subWinsB > evalTm.subWinsA;
+        const scA = isTraining && evalTm.subMatches.length === 1 ? evalTm.setsWonA : evalTm.subWinsA;
+        const scB = isTraining && evalTm.subMatches.length === 1 ? evalTm.setsWonB : evalTm.subWinsB;
+        const leadingA = scA > scB;
+        const leadingB = scB > scA;
 
         const actionBtn = isAdmin
             ? `<button type="button" class="link-btn" data-action="admin-edit-match" data-match-id="${escapeHtml(tm.id)}">Cập nhật &rarr;</button>`
@@ -461,7 +471,7 @@ export function renderLiveSpotlight(state, isAdmin, compact = true) {
         return `
             <article class="live-mini-card">
                 <div class="live-mini-top">
-                    <span>${escapeHtml(tm.round_name)}${courtText ? ` · ${escapeHtml(courtText)}` : ''}${schedText ? ` · ${escapeHtml(schedText)}` : ''}</span>
+                    <span>${escapeHtml(tm.round_name)}${isTraining ? ' · Training' : ''}${courtText ? ` · ${escapeHtml(courtText)}` : ''}${schedText ? ` · ${escapeHtml(schedText)}` : ''}</span>
                     <span class="tag tag-status-live"><span class="pulse-dot"></span>LIVE</span>
                 </div>
                 <div class="live-mini-teams is-clickable" role="button" tabindex="0" data-action="view-match-detail" data-match-id="${escapeHtml(tm.id)}">
@@ -470,14 +480,14 @@ export function renderLiveSpotlight(state, isAdmin, compact = true) {
                             <span class="team-code-dot sm" style="background:${escapeHtml(teamA.color)}">${escapeHtml(teamA.code)}</span>
                             <span class="live-mini-team-name" title="${escapeHtml(teamA.name)}">${escapeHtml(teamA.name)}</span>
                         </div>
-                        <span class="live-mini-side-score tabular ${leadingA ? 'is-leading' : ''}">${evalTm.subWinsA}</span>
+                        <span class="live-mini-side-score tabular ${leadingA ? 'is-leading' : ''}">${scA}</span>
                     </div>
                     <div class="live-mini-row">
                         <div class="live-mini-team">
                             <span class="team-code-dot sm" style="background:${escapeHtml(teamB.color)}">${escapeHtml(teamB.code)}</span>
                             <span class="live-mini-team-name" title="${escapeHtml(teamB.name)}">${escapeHtml(teamB.name)}</span>
                         </div>
-                        <span class="live-mini-side-score tabular ${leadingB ? 'is-leading' : ''}">${evalTm.subWinsB}</span>
+                        <span class="live-mini-side-score tabular ${leadingB ? 'is-leading' : ''}">${scB}</span>
                     </div>
                 </div>
                 <div class="live-mini-subrow">
@@ -504,7 +514,9 @@ export function renderPlayoffSection(state, isAdmin = false) {
     const config = normalizeConfig(state.tournament?.config);
     const teamsMap = new Map((state.teams || []).map((t) => [t.id, t]));
     const pairsMap = new Map((state.teamPairs || []).map((p) => [p.id, p]));
-    const playoffMatches = (state.teamMatches || []).filter((tm) => tm.stage === 'playoff');
+    const playoffMatches = (state.teamMatches || []).filter(
+        (tm) => tm.stage === 'playoff' && !isTrainingTeamMatch(tm, state.subMatches)
+    );
     if (playoffMatches.length === 0) return '';
 
     return `
@@ -586,6 +598,11 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
     }).join('');
 
     const playoffSection = includePlayoff ? renderPlayoffSection(state, isAdmin) : '';
+    const teamsCount = (state.teams || []).length;
+    const pairsCount = (state.teamPairs || []).length;
+    const allTeamMatches = state.teamMatches || [];
+    const completedCount = allTeamMatches.filter((tm) => evaluateTeamMatch(tm, state.subMatches, config).effectiveStatus === 'completed').length;
+    const liveMatchesCount = allTeamMatches.filter((tm) => evaluateTeamMatch(tm, state.subMatches, config).effectiveStatus === 'live').length;
 
     return `
         <section class="section-block">
@@ -613,9 +630,27 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                         </tbody>
                     </table>
                 </div>
+                <div class="pulse-mini-grid">
+                    <div class="pulse-mini-cell">
+                        <strong class="tabular">${teamsCount}</strong>
+                        <span>Đội</span>
+                    </div>
+                    <div class="pulse-mini-cell">
+                        <strong class="tabular">${pairsCount}</strong>
+                        <span>Cặp đấu</span>
+                    </div>
+                    <div class="pulse-mini-cell">
+                        <strong class="tabular">${completedCount}/${allTeamMatches.length}</strong>
+                        <span>Hoàn thành</span>
+                    </div>
+                    <div class="pulse-mini-cell">
+                        <strong class="tabular" style="color:${liveMatchesCount > 0 ? 'var(--crimson)' : 'var(--ink)'};">${liveMatchesCount}</strong>
+                        <span>Đang Live</span>
+                    </div>
+                </div>
                 <div class="tiebreaker-bar">
                     <strong>Thứ tự phân hạng:</strong>
-                    <span class="tie-step"><span>01</span>Điểm trận (Thắng 1 trận = 3 điểm)</span>
+                    <span class="tie-step"><span>01</span>Điểm trận (Thắng 1 trận = ${config.pointsPerWin} điểm)</span>
                     <span class="tie-step"><span>02</span>Thời gian trung bình mỗi trận (nhanh hơn xếp trên)</span>
                     <span class="tie-step"><span>03</span>Tổng số trận cặp thắng &amp; Hiệu số điểm</span>
                 </div>
@@ -1073,14 +1108,16 @@ export function renderMatchesTab(state, filters, isAdmin) {
         if (filters.teamId !== 'all' && tm.team_a_id !== filters.teamId && tm.team_b_id !== filters.teamId) return false;
 
         if (queryNorm) {
-            const tA = teamsMap.get(tm.team_a_id);
-            const tB = teamsMap.get(tm.team_b_id);
+            const sides = resolveTeamMatchDisplaySides(tm, teamsMap, state.subMatches);
+            const tA = sides.teamA;
+            const tB = sides.teamB;
             const haystackParts = [
-                tA?.name, tA?.code, tB?.name, tB?.code, tm.court, formatScheduleRaw(tm.scheduled_time), tm.round_name
+                tA?.name, tA?.code, tB?.name, tB?.code, tm.court, formatScheduleRaw(tm.scheduled_time), tm.round_name,
+                sides.isTraining ? 'training dau tap' : ''
             ];
             for (const sm of ev.subMatches) {
-                const pA = sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null;
-                const pB = sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null;
+                const pA = resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a');
+                const pB = resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b');
                 const smSched = resolveSubMatchSchedule(sm, tm);
                 if (smSched.court) haystackParts.push(smSched.court);
                 if (smSched.scheduleLabel) haystackParts.push(smSched.scheduleLabel);
@@ -1303,7 +1340,7 @@ export function renderRulesTab(state) {
                         <h3>Tính điểm &amp; Thứ tự xếp hạng đội</h3>
                     </div>
                     <ol>
-                        <li><strong>Tổng điểm trận</strong> (Thắng 1 trận = 3 điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
+                        <li><strong>Tổng điểm trận</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
                         <li><strong>Thời gian trung bình của mỗi trận</strong> (trường hợp bằng điểm: đội có thời gian trung bình kết thúc trận nhanh hơn xếp trên)</li>
                         <li><strong>Tổng số trận cặp thắng &amp; Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua)</li>
                     </ol>
@@ -1371,8 +1408,7 @@ export function renderTeamMatchDetailModal(matchId, state, isAdmin = false) {
     const teamsMap = new Map((state?.teams || []).map((t) => [t.id, t]));
     const pairsMap = new Map((state?.teamPairs || []).map((p) => [p.id, p]));
     const context = { teamsMap, pairsMap, subMatches: state?.subMatches || [], config };
-    const teamA = teamsMap.get(tm.team_a_id);
-    const teamB = teamsMap.get(tm.team_b_id);
+    const { teamA, teamB } = resolveTeamMatchDisplaySides(tm, teamsMap, state?.subMatches);
     if (!teamA || !teamB) return '';
 
     const evalTm = evaluateTeamMatch(tm, state?.subMatches || [], config);
@@ -1562,8 +1598,9 @@ export function renderSubMatchHistoryModal(subId, state, options = {}) {
     const tm = (state?.teamMatches || []).find((x) => x.id === sm.team_match_id);
     const teamsMap = new Map((state?.teams || []).map((t) => [t.id, t]));
     const pairsMap = new Map((state?.teamPairs || []).map((p) => [p.id, p]));
-    const teamA = tm ? teamsMap.get(tm.team_a_id) : null;
-    const teamB = tm ? teamsMap.get(tm.team_b_id) : null;
+    const sides = tm ? resolveTeamMatchDisplaySides(tm, teamsMap, state?.subMatches) : { teamA: null, teamB: null };
+    const teamA = sides.teamA;
+    const teamB = sides.teamB;
     const pairA = resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a');
     const pairB = resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b');
 

@@ -246,13 +246,18 @@ export function normalizeConfig(rawConfig) {
         : DEFAULT_CONFIG.switchCourtAtPoint;
     const switchCourtAtPoint = Number.isFinite(rawSwitch) && rawSwitch >= 0 ? Math.floor(rawSwitch) : 6;
 
+    const rawPtsWin = Number(merged.pointsPerWin);
+    const pointsPerWin = Number.isFinite(rawPtsWin) && rawPtsWin >= 1
+        ? Math.min(20, Math.floor(rawPtsWin))
+        : DEFAULT_CONFIG.pointsPerWin;
+
     return {
         bestOf: [1, 3, 5].includes(Number(merged.bestOf)) ? Number(merged.bestOf) : 3,
         pointsPerSet: Math.max(1, Number(merged.pointsPerSet) || 11),
         winByTwo: merged.winByTwo !== false,
         pointCap,
         switchCourtAtPoint,
-        pointsPerWin: Math.max(1, Number(merged.pointsPerWin) || 3),
+        pointsPerWin,
         levelsCount,
         levelNames,
         levelOrder,
@@ -595,10 +600,11 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
                 statB.form.push('W');
                 statA.form.push('L');
             } else if (evalTm.winner === 'DRAW') {
+                const drawPoints = pointsPerWin > 1 ? 1 : 0;
                 statA.teamMatchDraws += 1;
                 statB.teamMatchDraws += 1;
-                statA.leaguePoints += 1;
-                statB.leaguePoints += 1;
+                statA.leaguePoints += drawPoints;
+                statB.leaguePoints += drawPoints;
                 statA.form.push('D');
                 statB.form.push('D');
             }
@@ -1605,22 +1611,186 @@ export function buildPlayerSelectOptionsHtml(catalog = [], otherAssignedKeys = n
 
 /**
  * Resolves effective pair players for a specific sub-match, honoring any per-match flexible partner overrides
- * stored in `subMatch.format_override.pairAPlayer1/pairAPlayer2/pairBPlayer1/pairBPlayer2` (for 5-player teams like Team A & D).
+ * or Training match custom players stored in `subMatch.format_override.pairAPlayer1/pairAPlayer2/pairBPlayer1/pairBPlayer2`.
  */
 export function resolveSubMatchPairPlayers(subMatch, pair, sideKey = 'a') {
-    if (!pair) return null;
     const ov = subMatch?.format_override;
     const isB = String(sideKey || 'a').toLowerCase() === 'b';
     const p1Key = isB ? 'pairBPlayer1' : 'pairAPlayer1';
     const p2Key = isB ? 'pairBPlayer2' : 'pairAPlayer2';
+    const lblKey = isB ? 'pairBLabel' : 'pairALabel';
     const ovP1 = typeof ov?.[p1Key] === 'string' ? ov[p1Key].trim() : '';
     const ovP2 = typeof ov?.[p2Key] === 'string' ? ov[p2Key].trim() : '';
+    const ovLabel = typeof ov?.[lblKey] === 'string' ? ov[lblKey].trim() : '';
+
+    if (!pair) {
+        if (!ovP1 && !ovP2 && ov?.matchMode !== 'training') return null;
+        return {
+            id: null,
+            level_index: Number(subMatch?.level_index) || 1,
+            pair_label: ovLabel || (isB ? 'T2' : 'T1'),
+            player_1: ovP1,
+            player_2: ovP2,
+            hasFlexibleOverride: true,
+            isTraining: ov?.matchMode === 'training'
+        };
+    }
+
     return {
         ...pair,
+        pair_label: ovLabel || pair.pair_label,
         player_1: ovP1 || pair.player_1 || '',
         player_2: ovP2 || pair.player_2 || '',
         hasFlexibleOverride: Boolean(ovP1 || ovP2)
     };
+}
+
+/**
+ * Checks whether a Team Match record is a custom Training match (cross-team player matchup).
+ */
+export function isTrainingTeamMatch(teamMatch, subMatches = []) {
+    if (!teamMatch) return false;
+    if (String(teamMatch.id || '').startsWith('tm_training_')) return true;
+    if (!teamMatch.team_a_id && !teamMatch.team_b_id) return true;
+    return (subMatches || []).some(
+        (sm) => sm.team_match_id === teamMatch.id && sm?.format_override?.matchMode === 'training'
+    );
+}
+
+/**
+ * Resolves display Team A and Team B objects for both standard Team Matches and cross-team Training matches.
+ */
+export function resolveTeamMatchDisplaySides(teamMatch, teamsMap, subMatches = []) {
+    const training = isTrainingTeamMatch(teamMatch, subMatches);
+    if (!training) {
+        return {
+            isTraining: false,
+            teamA: teamsMap?.get?.(teamMatch?.team_a_id) || null,
+            teamB: teamsMap?.get?.(teamMatch?.team_b_id) || null
+        };
+    }
+
+    const sm = (subMatches || []).find((x) => x.team_match_id === teamMatch?.id) || null;
+    const ov = sm?.format_override || {};
+    const pA1 = String(ov.pairAPlayer1 || '').trim();
+    const pA2 = String(ov.pairAPlayer2 || '').trim();
+    const pB1 = String(ov.pairBPlayer1 || '').trim();
+    const pB2 = String(ov.pairBPlayer2 || '').trim();
+    const nameA = [pA1, pA2].filter(Boolean).join(' / ') || 'Đội tập 1';
+    const nameB = [pB1, pB2].filter(Boolean).join(' / ') || 'Đội tập 2';
+
+    return {
+        isTraining: true,
+        teamA: {
+            id: 'training_a',
+            code: String(ov.pairALabel || 'T1').trim() || 'T1',
+            name: nameA,
+            color: '#2563EB',
+            isTraining: true
+        },
+        teamB: {
+            id: 'training_b',
+            code: String(ov.pairBLabel || 'T2').trim() || 'T2',
+            name: nameB,
+            color: '#EA580C',
+            isTraining: true
+        }
+    };
+}
+
+/**
+ * Builds the single sub-match record for a Training match between arbitrary players across teams.
+ */
+export function buildTrainingMatchSubMatch(tmId, options = {}) {
+    const pA1 = String(options.pairAPlayer1 || '').trim();
+    const pA2 = String(options.pairAPlayer2 || '').trim();
+    const pB1 = String(options.pairBPlayer1 || '').trim();
+    const pB2 = String(options.pairBPlayer2 || '').trim();
+    const formatOverride = {
+        matchMode: 'training',
+        pairALabel: String(options.pairALabel || 'T1').trim() || 'T1',
+        pairBLabel: String(options.pairBLabel || 'T2').trim() || 'T2',
+        pairAPlayer1: pA1,
+        pairAPlayer2: pA2,
+        pairBPlayer1: pB1,
+        pairBPlayer2: pB2
+    };
+    const customBestOf = Number(options.bestOf);
+    if ([1, 3, 5].includes(customBestOf)) {
+        formatOverride.bestOf = customBestOf;
+    }
+
+    return {
+        id: `${tmId}_training_1`,
+        team_match_id: tmId,
+        level_index: 1,
+        pair_a_id: null,
+        pair_b_id: null,
+        sets: [{ a: 0, b: 0 }],
+        status: 'upcoming',
+        winner_override: null,
+        format_override: formatOverride
+    };
+}
+
+/**
+ * Builds a unified sorted list of ALL players (from registrations + teamPairs) for Training match dropdowns.
+ */
+export function buildAllPlayersList(teamPairs = [], registrations = [], teams = []) {
+    const catalog = buildRegisteredPlayerCatalog(registrations);
+    const teamsById = new Map((teams || []).map((t) => [t.id, t]));
+    const teamHintByKey = new Map();
+
+    for (const pair of teamPairs || []) {
+        const team = teamsById.get(pair?.team_id);
+        const teamLabel = team ? `Team ${team.code}` : '';
+        for (const field of ['player_1', 'player_2']) {
+            const raw = String(pair?.[field] || '').trim();
+            if (!raw || raw === '?') continue;
+            const resolved = resolveCatalogPlayerValue(catalog, raw);
+            const key = resolved.toLowerCase();
+            if (teamLabel && !teamHintByKey.has(key)) {
+                teamHintByKey.set(key, teamLabel);
+            }
+        }
+    }
+
+    const byKey = new Map();
+    for (const entry of catalog) {
+        const teamHint = teamHintByKey.get(entry.key) || '';
+        const lvlHint = entry.levelIndex <= SKILL_LEVEL_OPTIONS.length ? `Lv${entry.levelIndex}` : '';
+        const meta = [teamHint, lvlHint].filter(Boolean).join(' · ');
+        byKey.set(entry.key, {
+            value: entry.value,
+            key: entry.key,
+            label: meta ? `${entry.value} (${meta})` : entry.value,
+            teamCode: teamHint,
+            levelIndex: entry.levelIndex
+        });
+    }
+
+    for (const pair of teamPairs || []) {
+        const team = teamsById.get(pair?.team_id);
+        const teamLabel = team ? `Team ${team.code}` : '';
+        const lvlHint = pair?.level_index ? `Lv${pair.level_index}` : '';
+        for (const field of ['player_1', 'player_2']) {
+            const raw = String(pair?.[field] || '').trim();
+            if (!raw || raw === '?') continue;
+            const resolved = resolveCatalogPlayerValue(catalog, raw);
+            const key = resolved.toLowerCase();
+            if (byKey.has(key)) continue;
+            const meta = [teamLabel, lvlHint].filter(Boolean).join(' · ');
+            byKey.set(key, {
+                value: resolved,
+                key,
+                label: meta ? `${resolved} (${meta})` : resolved,
+                teamCode: teamLabel,
+                levelIndex: Number(pair?.level_index) || 99
+            });
+        }
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => a.value.localeCompare(b.value, 'vi'));
 }
 
 /**
@@ -1891,9 +2061,10 @@ export function calculatePairLeaderboard(teams, teamPairs, teamMatches, subMatch
         };
     });
 
+    const ptsPerWin = config.pointsPerWin || 3;
     rows.sort((x, y) => {
-        if ((y.matchPoints ?? y.wins * 3) !== (x.matchPoints ?? x.wins * 3)) {
-            return (y.matchPoints ?? y.wins * 3) - (x.matchPoints ?? x.wins * 3);
+        if ((y.matchPoints ?? y.wins * ptsPerWin) !== (x.matchPoints ?? x.wins * ptsPerWin)) {
+            return (y.matchPoints ?? y.wins * ptsPerWin) - (x.matchPoints ?? x.wins * ptsPerWin);
         }
         if (y.wins !== x.wins) return y.wins - x.wins;
         if (x.avgMatchDurationSeconds !== null && y.avgMatchDurationSeconds !== null && x.avgMatchDurationSeconds !== y.avgMatchDurationSeconds) {

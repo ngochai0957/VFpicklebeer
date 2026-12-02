@@ -7,6 +7,7 @@ import {
     buildRegisteredPlayerCatalog,
     buildResizedRoster,
     buildTeamMatchSubMatches,
+    buildTrainingMatchSubMatch,
     calculateStandings,
     combineScheduleValue,
     createRallyLogEntry,
@@ -132,6 +133,7 @@ const appState = {
     adminState: {
         subtab: initialRoute.adminSubtab,
         selectedMatchId: null,
+        addMatchMode: 'team',
         expandedSubs: {},
         rallyBySet: {},
         rallyUndoBySet: {},
@@ -537,19 +539,58 @@ function renderHeroAndNav() {
         const pairsCount = (state.teamPairs || []).length;
         const allStandings = calculateStandings(state.teams, state.teamMatches, state.subMatches, config);
 
-        const podiumRowsHtml = allStandings.map((row) => {
-            const diffStr = row.pointDiff > 0 ? `+${row.pointDiff}` : String(row.pointDiff);
-            return `
-                <div class="pulse-podium-row is-clickable" role="button" tabindex="0" data-action="view-team" data-team-id="${escapeHtml(row.team.id)}">
-                    <div class="pulse-podium-left">
-                        <span class="pulse-rank-num ${row.rank === 1 ? 'top1' : ''}">#${row.rank}</span>
-                        <span class="team-code-dot sm" style="background:${escapeHtml(row.team.color)}">${escapeHtml(row.team.code)}</span>
-                        <span class="pulse-team-name">${escapeHtml(row.team.name)}</span>
-                    </div>
-                    <span class="pulse-team-stat tabular">${row.leaguePoints}đ (${row.teamMatchWins}W) · ${row.subMatchWins} trận (${diffStr})</span>
+        const topFour = allStandings.slice(0, 4);
+        const extraStandings = allStandings.slice(4);
+        // Classic podium visual order: #2 (left) - #1 (highest) - #3 (right) - #4 (far right)
+        const podiumOrderIdx = topFour.length >= 4
+            ? [1, 0, 2, 3]
+            : (topFour.length === 3 ? [1, 0, 2] : topFour.map((_, i) => i));
+
+        const podiumStageHtml = topFour.length > 0
+            ? `
+                <div class="podium-stage count-${topFour.length}">
+                    ${podiumOrderIdx.map((idx) => {
+                const row = topFour[idx];
+                if (!row) return '';
+                const diffStr = row.pointDiff > 0 ? `+${row.pointDiff}` : String(row.pointDiff);
+                const rankNum = row.rank;
+                const medalEmoji = rankNum === 1 ? '👑' : '';
+                return `
+                            <div class="podium-col rank-${rankNum} is-clickable" role="button" tabindex="0" data-action="view-team" data-team-id="${escapeHtml(row.team.id)}" title="${escapeHtml(row.team.name)} — ${row.leaguePoints}đ (${row.teamMatchWins}W) · ${row.subMatchWins} trận (${diffStr})">
+                                <div class="podium-top-info">
+                                    ${medalEmoji ? `<span class="podium-crown" aria-hidden="true">${medalEmoji}</span>` : ''}
+                                    <span class="team-code-dot podium-team-dot" style="background:${escapeHtml(row.team.color)}">${escapeHtml(row.team.code)}</span>
+                                    <span class="podium-team-name">${escapeHtml(row.team.name)}</span>
+                                    <span class="podium-team-pts tabular">${row.leaguePoints}đ · ${row.teamMatchWins}W</span>
+                                </div>
+                                <div class="podium-block rank-${rankNum}">
+                                    <span class="podium-rank-big tabular">${rankNum}</span>
+                                    <span class="podium-block-sub tabular">${row.subMatchWins} trận (${diffStr})</span>
+                                </div>
+                            </div>
+                        `;
+            }).join('')}
                 </div>
-            `;
-        }).join('');
+            `
+            : '<div class="section-sub" style="padding:16px 0;text-align:center;">Chưa có dữ liệu xếp hạng.</div>';
+
+        const extraRowsHtml = extraStandings.length > 0
+            ? `<div class="podium-extra-list">${extraStandings.map((row) => {
+                const diffStr = row.pointDiff > 0 ? `+${row.pointDiff}` : String(row.pointDiff);
+                return `
+                    <div class="pulse-podium-row is-clickable" role="button" tabindex="0" data-action="view-team" data-team-id="${escapeHtml(row.team.id)}">
+                        <div class="pulse-podium-left">
+                            <span class="pulse-rank-num">#${row.rank}</span>
+                            <span class="team-code-dot sm" style="background:${escapeHtml(row.team.color)}">${escapeHtml(row.team.code)}</span>
+                            <span class="pulse-team-name">${escapeHtml(row.team.name)}</span>
+                        </div>
+                        <span class="pulse-team-stat tabular">${row.leaguePoints}đ (${row.teamMatchWins}W) · ${row.subMatchWins} trận (${diffStr})</span>
+                    </div>
+                `;
+            }).join('')}</div>`
+            : '';
+
+        const podiumRowsHtml = `${podiumStageHtml}${extraRowsHtml}`;
 
         heroElAfter.innerHTML = `
             <div class="wrap">
@@ -577,25 +618,6 @@ function renderHeroAndNav() {
 
                         <div class="pulse-podium-list">
                             ${podiumRowsHtml || '<div class="section-sub" style="padding:12px 0;">Chưa có dữ liệu xếp hạng.</div>'}
-                        </div>
-
-                        <div class="pulse-mini-grid">
-                            <div class="pulse-mini-cell">
-                                <strong class="tabular">${teamsCount}</strong>
-                                <span>Đội</span>
-                            </div>
-                            <div class="pulse-mini-cell">
-                                <strong class="tabular">${pairsCount}</strong>
-                                <span>Cặp đấu</span>
-                            </div>
-                            <div class="pulse-mini-cell">
-                                <strong class="tabular">${completedCount}/${(state.teamMatches || []).length}</strong>
-                                <span>Hoàn thành</span>
-                            </div>
-                            <div class="pulse-mini-cell">
-                                <strong class="tabular" style="color:${liveMatchesCount > 0 ? 'var(--crimson)' : 'var(--ink)'};">${liveMatchesCount}</strong>
-                                <span>Đang Live</span>
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -1189,7 +1211,7 @@ async function handleAction(action, el, event) {
             appState.modal = { type: 'login', error: '' };
         } else {
             appState.activeTab = nextTab;
-            if (nextTab === 'admin' && appState.isAdmin && (appState.adminState.subtab === 'registrations' || appState.adminState.subtab === 'teams')) {
+            if (nextTab === 'admin' && appState.isAdmin && ['registrations', 'teams', 'schedule'].includes(appState.adminState.subtab)) {
                 await loadAdminRegistrations({ rerenderAfter: false });
             }
         }
@@ -1281,7 +1303,18 @@ async function handleAction(action, el, event) {
         if (!appState.isAdmin) return;
         appState.adminState.subtab = el.dataset.subtab || 'scores';
         syncUrlHashWithTab(false);
-        if (appState.adminState.subtab === 'registrations' || appState.adminState.subtab === 'teams') {
+        if (['registrations', 'teams', 'schedule'].includes(appState.adminState.subtab)) {
+            await loadAdminRegistrations({ rerenderAfter: false });
+        }
+        renderMainContent();
+        return;
+    }
+
+    if (action === 'set-add-match-mode') {
+        if (!appState.isAdmin) return;
+        const nextMode = el.dataset.mode === 'training' ? 'training' : 'team';
+        appState.adminState.addMatchMode = nextMode;
+        if (nextMode === 'training' && (!appState.adminState.registrations || appState.adminState.registrations.length === 0)) {
             await loadAdminRegistrations({ rerenderAfter: false });
         }
         renderMainContent();
@@ -2394,6 +2427,78 @@ document.addEventListener('submit', async (event) => {
 
     if (form.id === 'admin-add-match-form') {
         const fd = new FormData(form);
+        const matchMode = String(fd.get('match_mode') || appState.adminState.addMatchMode || 'team');
+
+        if (matchMode === 'training') {
+            let pA1 = String(fd.get('train_a_p1') || '').trim();
+            let pA2 = String(fd.get('train_a_p2') || '').trim();
+            let pB1 = String(fd.get('train_b_p1') || '').trim();
+            let pB2 = String(fd.get('train_b_p2') || '').trim();
+            if (!pA1 && pA2) {
+                pA1 = pA2;
+                pA2 = '';
+            }
+            if (!pB1 && pB2) {
+                pB1 = pB2;
+                pB2 = '';
+            }
+            if (!pA1 || !pB1) {
+                showToast('Vui lòng chọn ít nhất 1 người chơi cho mỗi đội.', true);
+                return;
+            }
+            const picked = [pA1, pA2, pB1, pB2].filter(Boolean);
+            const seenKeys = new Set();
+            for (const name of picked) {
+                const key = name.toLowerCase();
+                if (seenKeys.has(key)) {
+                    showToast(`Người chơi "${name}" đang bị chọn trùng ở 2 vị trí.`, true);
+                    return;
+                }
+                seenKeys.add(key);
+            }
+
+            try {
+                setSaveStatus('Đang thêm trận đấu tập...');
+                const roundNumber = appState.data.teamMatches.reduce((max, m) => Math.max(max, m.round_number || 1), 0) + 1;
+                const sortOrder = appState.data.teamMatches.reduce((max, m) => Math.max(max, m.sort_order || 1), 0) + 1;
+                const tmId = `tm_training_${Date.now().toString(36)}`;
+                const rawBestOf = String(fd.get('training_bestof') || 'default');
+                const customBestOf = rawBestOf === 'default' ? null : Number(rawBestOf);
+
+                const newMatch = {
+                    id: tmId,
+                    tournament_id: appState.data.tournament.id,
+                    round_number: roundNumber,
+                    round_name: String(fd.get('round_name') || 'Đấu tập').trim() || 'Đấu tập',
+                    stage: 'playoff',
+                    team_a_id: null,
+                    team_b_id: null,
+                    court: String(fd.get('court') || '').trim(),
+                    scheduled_time: combineScheduleValue(fd.get('scheduled_date'), fd.get('scheduled_time')),
+                    status: 'upcoming',
+                    sort_order: sortOrder,
+                    note: ''
+                };
+
+                const trainingSub = buildTrainingMatchSubMatch(tmId, {
+                    pairAPlayer1: pA1,
+                    pairAPlayer2: pA2,
+                    pairBPlayer1: pB1,
+                    pairBPlayer2: pB2,
+                    bestOf: customBestOf
+                });
+
+                appState.data = await store.createTeamMatch(newMatch, [trainingSub]);
+                setSaveStatus('Đã lưu ✓');
+                showToast('Đã thêm trận Training (Đấu tập) mới!');
+                renderAll();
+            } catch (err) {
+                setSaveStatus('Lỗi!', true);
+                showToast(err.message, true);
+            }
+            return;
+        }
+
         const teamAId = String(fd.get('team_a_id') || '');
         const teamBId = String(fd.get('team_b_id') || '');
         if (!teamAId || !teamBId || teamAId === teamBId) {
@@ -2469,6 +2574,7 @@ document.addEventListener('submit', async (event) => {
                     pointsPerSet: Math.max(1, Number(fd.get('pointsPerSet')) || 11),
                     pointCap: fd.get('pointCap') !== null && fd.get('pointCap') !== '' ? Math.max(0, Number(fd.get('pointCap'))) : 15,
                     switchCourtAtPoint: fd.get('switchCourtAtPoint') !== null && fd.get('switchCourtAtPoint') !== '' ? Math.max(0, Number(fd.get('switchCourtAtPoint'))) : 6,
+                    pointsPerWin: fd.get('pointsPerWin') !== null && fd.get('pointsPerWin') !== '' ? Math.max(1, Math.min(20, Math.floor(Number(fd.get('pointsPerWin')) || 3))) : (currentCfg.pointsPerWin || 3),
                     winByTwo: fd.get('winByTwo') === 'on',
                     awardsVisibility: String(fd.get('awardsVisibility') || currentCfg.awardsVisibility || 'public'),
                     awardsTopLimit: fd.has('awardsTopLimit') ? Number(fd.get('awardsTopLimit')) : currentCfg.awardsTopLimit,
