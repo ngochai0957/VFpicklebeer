@@ -1,6 +1,27 @@
 import { APP_CONFIG } from './config.js';
 import { createInitialDemoState } from './demo-data.js';
-import { normalizeConfig, sanitizeRegistrationPayload } from './tournament-engine.js';
+import { normalizeConfig, sanitizeRegistrationPayload, snapshotSubMatchLineup } from './tournament-engine.js';
+
+function isSubMatchStartedOrDone(sm) {
+    if (!sm) return false;
+    if (sm.status === 'live' || sm.status === 'completed') return true;
+    return Array.isArray(sm.sets) && sm.sets.some((s) => (Number(s?.a) || 0) > 0 || (Number(s?.b) || 0) > 0);
+}
+
+function collectLineupSnapshotsForPlayedMatches(teamMatches = [], subMatches = [], prevTeamPairs = []) {
+    const tmMap = new Map((teamMatches || []).map((tm) => [tm.id, tm]));
+    const updated = [];
+    for (const sm of subMatches || []) {
+        if (!isSubMatchStartedOrDone(sm)) continue;
+        if (sm?.format_override?.lineupLocked) continue;
+        const tm = tmMap.get(sm.team_match_id) || null;
+        const frozenOv = snapshotSubMatchLineup(sm, prevTeamPairs, tm);
+        if (frozenOv) {
+            updated.push({ ...sm, format_override: frozenOv });
+        }
+    }
+    return updated;
+}
 
 const STORAGE_KEY_PREFIX = 'pickleball_team_league_v2_';
 const SESSION_ADMIN_KEY = 'pickleball_team_league_local_admin_v1';
@@ -165,6 +186,15 @@ class LocalStore {
         const state = this._read();
         const removedTeamsSet = new Set(removedTeamIds);
         const removedPairsSet = new Set(removedPairIds);
+
+        // Preserve exact player lineup on already live/completed/scored matches BEFORE overwriting teamPairs
+        const frozenSubs = collectLineupSnapshotsForPlayedMatches(state.teamMatches, state.subMatches, state.teamPairs);
+        if (frozenSubs.length > 0) {
+            const frozenById = new Map(frozenSubs.map((s) => [s.id, s.format_override]));
+            state.subMatches = state.subMatches.map((sm) => (
+                frozenById.has(sm.id) ? { ...sm, format_override: frozenById.get(sm.id) } : sm
+            ));
+        }
 
         state.teams = deepClone(nextTeams);
         state.teamPairs = deepClone(nextPairs);
@@ -563,6 +593,16 @@ class SupabaseStore {
     }
 
     async saveAllRoster(nextTeams, nextPairs, removedTeamIds = [], removedPairIds = []) {
+        // Preserve exact player lineup on already live/completed/scored matches BEFORE overwriting team_pairs
+        const prevState = await this.fetchState();
+        const frozenSubs = collectLineupSnapshotsForPlayedMatches(prevState.teamMatches, prevState.subMatches, prevState.teamPairs);
+        if (frozenSubs.length > 0) {
+            await this._ensureSucceeded(
+                await this.supabase.from('sub_matches').upsert(frozenSubs),
+                'Chốt đội hình các trận đã thi đấu'
+            );
+        }
+
         if (removedTeamIds.length > 0) {
             await this._ensureSucceeded(
                 await this.supabase.from('teams').delete().in('id', removedTeamIds),

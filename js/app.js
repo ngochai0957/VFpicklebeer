@@ -15,6 +15,7 @@ import {
     evaluateSubMatch,
     evaluateTeamMatch,
     findDuplicateRosterPlayers,
+    formatDateToDDMMYYYY,
     generateRoundRobinSchedule,
     getSkillLevelRank,
     getSubMatchStatusRank,
@@ -24,11 +25,13 @@ import {
     normalizeSetPlayerStats,
     normalizeSetRallyLogs,
     normalizeSkillLevel,
+    parseDateToISO,
     reconcileTeamPairsDisplayNames,
     resolveCatalogPlayerValue,
     resolveSubMatchPairPlayers,
     sanitizeRegistrationPayload,
     selectRallyRole,
+    snapshotSubMatchLineup,
     swapRallyCourtOrder,
     syncTeamPairsWithRegistrationChange,
     toggleRallyFixedOrder
@@ -135,6 +138,7 @@ const appState = {
         selectedMatchId: null,
         addMatchMode: 'team',
         expandedSubs: {},
+        lineupEditSubs: {},
         rallyBySet: {},
         rallyUndoBySet: {},
         registrations: [],
@@ -849,9 +853,18 @@ async function applySubMatchQueueStatus(subId, nextStatus) {
         if (!nextOverride.startedAt) nextOverride.startedAt = nowIso;
         if (!nextOverride.completedAt) nextOverride.completedAt = nowIso;
     }
+    if (nextStatus === 'live' || nextStatus === 'completed') {
+        const parentTm = (appState.data.teamMatches || []).find((m) => m.id === sm.team_match_id) || null;
+        const frozen = snapshotSubMatchLineup({ ...sm, format_override: nextOverride }, appState.data.teamPairs || [], parentTm);
+        if (frozen) Object.assign(nextOverride, frozen);
+        if (appState.adminState.lineupEditSubs) {
+            appState.adminState.lineupEditSubs[subId] = false;
+        }
+    }
     if (nextStatus === 'upcoming') {
         delete nextOverride.startedAt;
         delete nextOverride.completedAt;
+        delete nextOverride.lineupLocked;
     }
     const cleanOverride = Object.keys(nextOverride).length > 0 ? nextOverride : null;
     sm.status = dbStatus;
@@ -946,11 +959,17 @@ function syncSubMatchLifecycle(sm) {
         ? { ...sm.format_override }
         : {};
 
+    const parentTm = (appState.data?.teamMatches || []).find((m) => m.id === sm.team_match_id) || null;
     if (hasAnyScore) {
         if (!nextOv.startedAt) {
             nextOv.startedAt = nowIso;
         }
         nextOv.lastScoredAt = nowIso;
+        const frozen = snapshotSubMatchLineup({ ...sm, format_override: nextOv }, appState.data?.teamPairs || [], parentTm);
+        if (frozen) Object.assign(nextOv, frozen);
+        if (appState.adminState.lineupEditSubs) {
+            appState.adminState.lineupEditSubs[sm.id] = false;
+        }
     }
     if (ev.winner) {
         sm.status = 'completed';
@@ -965,16 +984,14 @@ function syncSubMatchLifecycle(sm) {
         delete nextOv.startedAt;
         delete nextOv.lastScoredAt;
         delete nextOv.completedAt;
+        delete nextOv.lineupLocked;
     }
     delete nextOv.queueState;
     sm.format_override = Object.keys(nextOv).length > 0 ? nextOv : null;
 
-    if (hasAnyScore) {
-        const parentTm = (appState.data.teamMatches || []).find((m) => m.id === sm.team_match_id);
-        if (parentTm && parentTm.status === 'upcoming') {
-            parentTm.status = 'live';
-            store.updateTeamMatch(parentTm.id, { status: 'live' }).catch(() => { });
-        }
+    if (hasAnyScore && parentTm && parentTm.status === 'upcoming') {
+        parentTm.status = 'live';
+        store.updateTeamMatch(parentTm.id, { status: 'live' }).catch(() => { });
     }
 }
 
@@ -1803,6 +1820,45 @@ async function handleAction(action, el, event) {
         return;
     }
 
+    if (action === 'toggle-sub-lineup-edit') {
+        if (!appState.isAdmin || !appState.data) return;
+        const subId = el.dataset.subId;
+        if (!subId) return;
+        const nextOpen = !appState.adminState.lineupEditSubs?.[subId];
+        appState.adminState.lineupEditSubs = {
+            ...(appState.adminState.lineupEditSubs || {}),
+            [subId]: nextOpen
+        };
+        if (nextOpen && (!appState.adminState.registrations || appState.adminState.registrations.length === 0)) {
+            await loadAdminRegistrations({ rerenderAfter: false });
+        }
+        renderMainContent();
+        return;
+    }
+
+    if (action === 'reset-sub-lineup') {
+        if (!appState.isAdmin || !appState.data) return;
+        const subId = el.dataset.subId;
+        const sm = appState.data.subMatches.find((x) => x.id === subId);
+        if (!sm) return;
+        if (sm.status === 'live' || sm.status === 'completed') {
+            showToast('Trận đã hoặc đang thi đấu không thể đặt lại đội hình.', true);
+            return;
+        }
+        await updateSubMatchOverrideFields(
+            subId,
+            {
+                pairAPlayer1: '',
+                pairAPlayer2: '',
+                pairBPlayer1: '',
+                pairBPlayer2: '',
+                lineupLocked: ''
+            },
+            'Đã đưa đội hình trận này về mặc định theo Thiết Lập Đội.'
+        );
+        return;
+    }
+
     if (action === 'toggle-sub-details') {
         if (!appState.isAdmin) return;
         const subId = el.dataset.subId;
@@ -1834,6 +1890,24 @@ async function handleAction(action, el, event) {
             [key]: !curExpanded
         };
         renderMainContent();
+        return;
+    }
+
+    if (action === 'open-vn-date-picker') {
+        const wrapper = el.closest('.vn-date-field');
+        const textInput = wrapper?.querySelector('.vn-date-input');
+        const nativePicker = wrapper?.querySelector('.vn-date-picker-native');
+        if (!nativePicker) return;
+        const iso = parseDateToISO(textInput?.value || '');
+        nativePicker.value = iso || '';
+        if (typeof nativePicker.showPicker === 'function') {
+            try {
+                nativePicker.showPicker();
+                return;
+            } catch {}
+        }
+        nativePicker.focus();
+        nativePicker.click();
         return;
     }
 
@@ -1993,6 +2067,44 @@ document.addEventListener('change', async (event) => {
         } catch (err) {
             setSaveStatus('Lỗi lưu!', true);
             showToast(err.message, true);
+        }
+        return;
+    }
+
+    if (action === 'sub-lineup-player') {
+        if (!appState.isAdmin || !appState.data) return;
+        const subId = target.dataset.subId;
+        const field = target.dataset.field;
+        if (!['pairAPlayer1', 'pairAPlayer2', 'pairBPlayer1', 'pairBPlayer2'].includes(field)) return;
+        const sm = appState.data.subMatches.find((x) => x.id === subId);
+        if (!sm) return;
+        if (sm.status === 'live' || sm.status === 'completed') {
+            showToast('Trận đang đấu hoặc đã hoàn thành đã chốt đội hình, không thể đổi.', true);
+            renderMainContent();
+            return;
+        }
+        const nextVal = String(target.value || '').trim();
+        const { pairA, pairB } = getSubMatchPairObjects(sm);
+        const sidePair = field.startsWith('pairA') ? pairA : pairB;
+        const siblingVal = field.endsWith('1') ? String(sidePair?.player_2 || '').trim() : String(sidePair?.player_1 || '').trim();
+        if (nextVal && siblingVal && nextVal.toLowerCase() === siblingVal.toLowerCase()) {
+            showToast(`Người chơi "${nextVal}" đã có trong cặp này rồi!`, true);
+            renderMainContent();
+            return;
+        }
+        await updateSubMatchOverrideFields(
+            subId,
+            { [field]: nextVal },
+            'Đã cập nhật đội hình riêng cho trận này (không ảnh hưởng các vòng khác)!'
+        );
+        return;
+    }
+
+    if (action === 'vn-date-picker-sync') {
+        const wrapper = target.closest('.vn-date-field');
+        const textInput = wrapper?.querySelector('.vn-date-input');
+        if (textInput) {
+            textInput.value = formatDateToDDMMYYYY(target.value);
         }
         return;
     }
@@ -2285,7 +2397,12 @@ document.addEventListener('submit', async (event) => {
     if (form.id === 'admin-match-meta-form' || form.classList.contains('admin-match-meta-form')) {
         const matchId = form.dataset.matchId;
         const fd = new FormData(form);
-        const combinedSched = combineScheduleValue(fd.get('scheduled_date'), fd.get('scheduled_time'));
+        const rawDate = String(fd.get('scheduled_date') || '').trim();
+        if (rawDate && !parseDateToISO(rawDate)) {
+            showToast('Ngày thi đấu không hợp lệ. Vui lòng nhập theo dạng dd/mm/yyyy (VD: 02/12/2026).', true);
+            return;
+        }
+        const combinedSched = combineScheduleValue(rawDate, fd.get('scheduled_time'));
         try {
             setSaveStatus('Đang lưu...');
             appState.data = await store.updateTeamMatch(matchId, {
@@ -2427,6 +2544,11 @@ document.addEventListener('submit', async (event) => {
 
     if (form.id === 'admin-add-match-form') {
         const fd = new FormData(form);
+        const rawSchedDate = String(fd.get('scheduled_date') || '').trim();
+        if (rawSchedDate && !parseDateToISO(rawSchedDate)) {
+            showToast('Ngày thi đấu không hợp lệ. Vui lòng nhập theo dạng dd/mm/yyyy (VD: 02/12/2026).', true);
+            return;
+        }
         const matchMode = String(fd.get('match_mode') || appState.adminState.addMatchMode || 'team');
 
         if (matchMode === 'training') {
@@ -2591,7 +2713,36 @@ document.addEventListener('submit', async (event) => {
     }
 });
 
-document.addEventListener('focusout', () => {
+document.addEventListener('input', (event) => {
+    const dateInput = event.target?.closest?.('[data-vn-date-input="true"]');
+    if (!dateInput) return;
+    if (event.inputType && event.inputType.startsWith('delete')) return;
+    const raw = String(dateInput.value || '');
+    // Only auto-insert slashes when typing plain digits without manual separators
+    if (/^\d+$/.test(raw.replace(/\//g, ''))) {
+        const digits = raw.replace(/\D/g, '').slice(0, 8);
+        let formatted = digits;
+        if (digits.length > 4) {
+            formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+        } else if (digits.length > 2) {
+            formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+        }
+        if (formatted !== raw) {
+            dateInput.value = formatted;
+        }
+    }
+});
+
+document.addEventListener('focusout', (event) => {
+    const dateInput = event.target?.closest?.('[data-vn-date-input="true"]');
+    if (dateInput) {
+        const iso = parseDateToISO(dateInput.value);
+        if (iso) {
+            dateInput.value = formatDateToDDMMYYYY(iso);
+            const nativePicker = dateInput.closest('.vn-date-field')?.querySelector('.vn-date-picker-native');
+            if (nativePicker) nativePicker.value = iso;
+        }
+    }
     if (deferredRender) {
         setTimeout(() => {
             if (deferredRender && !isEditingScoreInput()) {

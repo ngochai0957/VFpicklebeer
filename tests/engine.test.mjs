@@ -25,11 +25,13 @@ import {
     evaluateSubMatch,
     evaluateTeamMatch,
     findDuplicateRosterPlayers,
+    formatDateToDDMMYYYY,
     formatMatchDuration,
     formatScheduleDisplay,
     generateRoundRobinSchedule,
     getLevelOrderPresets,
     getSubMatchDurationSeconds,
+    hasCustomSubMatchLineup,
     isDefaultLevelOrder,
     isTrainingTeamMatch,
     normalizeConfig,
@@ -37,6 +39,7 @@ import {
     normalizeRallyState,
     normalizeSetPlayerStats,
     normalizeSetRallyLogs,
+    parseDateToISO,
     parseScheduleValue,
     reconcileTeamPairsDisplayNames,
     resolveRegisteredDisplayName,
@@ -46,6 +49,7 @@ import {
     resolveTeamMatchDisplaySides,
     sanitizeRegistrationPayload,
     selectRallyRole,
+    snapshotSubMatchLineup,
     summarizeRegistrations,
     summarizeSetRallyLog,
     syncTeamPairsWithRegistrationChange,
@@ -1467,4 +1471,97 @@ test('custom Training match option (cross-team 2-player selection) and flexible 
     assert.ok(scoreAdminHtml.includes('[ĐẤU TẬP]'));
     assert.ok(scoreAdminHtml.includes('Minh Khôi / Đức Thịnh'));
     assert.ok(scoreAdminHtml.includes('Thanh Tùng / Hữu Phước'));
+});
+
+test('Lineup snapshot protects completed rounds when partner changes in later rounds and per-match lineup editor renders properly', () => {
+    const state = createInitialDemoState();
+    const pairsMap = new Map(state.teamPairs.map((p) => [p.id, p]));
+
+    // Pick two sub-matches of the first team Level 1 across different rounds (Round 1 played, Round 2 upcoming)
+    const teamAId = state.teams[0].id;
+    const tmRound1 = state.teamMatches.find((m) => m.round_number === 1 && (m.team_a_id === teamAId || m.team_b_id === teamAId));
+    const tmRound2 = state.teamMatches.find((m) => m.round_number === 2 && (m.team_a_id === teamAId || m.team_b_id === teamAId));
+    assert.ok(tmRound1 && tmRound2);
+
+    const subR1 = state.subMatches.find((s) => s.team_match_id === tmRound1.id && Number(s.level_index) === 1);
+    const subR2 = state.subMatches.find((s) => s.team_match_id === tmRound2.id && Number(s.level_index) === 1);
+    assert.ok(subR1 && subR2);
+
+    const pairAL1 = state.teamPairs.find((p) => p.team_id === teamAId && Number(p.level_index) === 1);
+    const originalPartner1 = pairAL1.player_2;
+    const newPartner2 = 'Partner Dự Bị Vòng 2';
+
+    // Simulate Round 1 completed and snapshotted BEFORE changing teamPairs
+    subR1.status = 'completed';
+    subR1.format_override = snapshotSubMatchLineup(subR1, state.teamPairs, tmRound1);
+    assert.equal(subR1.format_override.lineupLocked, true);
+
+    // Ensure Round 2 is upcoming (not started, no scores)
+    subR2.status = 'upcoming';
+    subR2.sets = [{ set_no: 1, a: 0, b: 0 }];
+    subR2.format_override = {};
+
+    // Admin now swaps Team A Lv1 partner from Partner 1 -> Partner 2 in Roster
+    pairAL1.player_2 = newPartner2;
+
+    // Round 1 (already played) MUST preserve originalPartner1
+    const r1SideOfTeamA = tmRound1.team_a_id === teamAId ? 'a' : 'b';
+    const r1BasePair = pairsMap.get(r1SideOfTeamA === 'a' ? subR1.pair_a_id : subR1.pair_b_id);
+    const r1PairA = resolveSubMatchPairPlayers(subR1, r1BasePair, r1SideOfTeamA);
+    assert.equal(r1PairA.player_2, originalPartner1);
+
+    // Round 2 (upcoming) MUST automatically use newPartner2
+    const r2SideOfTeamA = tmRound2.team_a_id === teamAId ? 'a' : 'b';
+    const r2BasePair = pairsMap.get(r2SideOfTeamA === 'a' ? subR2.pair_a_id : subR2.pair_b_id);
+    const r2Pair = resolveSubMatchPairPlayers(subR2, r2BasePair, r2SideOfTeamA);
+    assert.equal(r2Pair.player_2, newPartner2);
+    assert.equal(hasCustomSubMatchLineup(subR2, pairsMap.get(subR2.pair_a_id), pairsMap.get(subR2.pair_b_id)), false);
+
+    // Per-match custom override on Round 2 only
+    const customPartnerField = r2SideOfTeamA === 'a' ? 'pairAPlayer2' : 'pairBPlayer2';
+    subR2.format_override = { [customPartnerField]: 'Partner Đánh Thay Trận 2' };
+    assert.equal(hasCustomSubMatchLineup(subR2, pairsMap.get(subR2.pair_a_id), pairsMap.get(subR2.pair_b_id)), true);
+
+    // Render Admin Scores for Round 2 (upcoming + lineup editor expanded)
+    const r2AdminHtml = renderAdminTab(state, {
+        subtab: 'scores',
+        selectedMatchId: tmRound2.id,
+        expandedSubs: { [subR2.id]: true },
+        lineupEditSubs: { [subR2.id]: true }
+    }, 'local');
+    assert.ok(r2AdminHtml.includes('Đổi người ✓'));
+    assert.equal(r2AdminHtml.includes('Riêng trận này'), false);
+    assert.ok(r2AdminHtml.includes(`data-sub-lineup-editor="${subR2.id}"`));
+    assert.ok(r2AdminHtml.includes('★ Mặc định'));
+    assert.ok(r2AdminHtml.includes('↺ Về mặc định'));
+    assert.ok(r2AdminHtml.includes('data-field="pairAPlayer2"'));
+
+    // Render Admin Scores for Round 1 (completed -> button hidden completely, no editor)
+    const r1AdminHtml = renderAdminTab(state, {
+        subtab: 'scores',
+        selectedMatchId: tmRound1.id,
+        expandedSubs: { [subR1.id]: true },
+        lineupEditSubs: { [subR1.id]: true }
+    }, 'local');
+    assert.equal(r1AdminHtml.includes(`data-action="toggle-sub-lineup-edit" data-sub-id="${subR1.id}"`), false);
+    assert.equal(r1AdminHtml.includes(`data-sub-lineup-editor="${subR1.id}"`), false);
+    assert.equal(r1AdminHtml.includes('Đã chốt đội hình'), false);
+
+    // Render Admin Roster tab shows history protection hint
+    const rosterHtml = renderAdminTab(state, { subtab: 'teams' }, 'local');
+    assert.ok(rosterHtml.includes('roster-history-hint'));
+    assert.ok(rosterHtml.includes('các trận chưa đấu'));
+
+    // Match date formatting & parsing in dd/mm/yyyy
+    assert.equal(parseDateToISO('02/12/2026'), '2026-12-02');
+    assert.equal(parseDateToISO('2/12/2026'), '2026-12-02');
+    assert.equal(parseDateToISO('31/02/2026'), '');
+    assert.equal(formatDateToDDMMYYYY('2026-12-02'), '02/12/2026');
+    assert.equal(combineScheduleValue('02/12/2026', '09:30'), '2026-12-02 · 09:30');
+
+    // Render Schedule tab shows dd/mm/yyyy input in Cài đặt trận
+    tmRound1.scheduled_time = '2026-12-02 · 09:30';
+    const schedHtml = renderAdminTab(state, { subtab: 'schedule' }, 'local');
+    assert.ok(schedHtml.includes('placeholder="dd/mm/yyyy"'));
+    assert.ok(schedHtml.includes('value="02/12/2026"'));
 });

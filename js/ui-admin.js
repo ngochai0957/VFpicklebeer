@@ -7,12 +7,14 @@ import {
     escapeHtml,
     evaluateSubMatch,
     evaluateTeamMatch,
+    formatDateToDDMMYYYY,
     formatMatchDuration,
     formatScheduleRaw,
     getLevelOrderPresets,
     getSkillLevelRank,
     getSubMatchDisplayOrder,
     getTeamMatchCourts,
+    hasCustomSubMatchLineup,
     isTrainingTeamMatch,
     normalizeConfig,
     normalizeLevelOrder,
@@ -304,6 +306,50 @@ function renderScoreOperatorSubtab(state, adminState) {
             .filter((p) => p.team_id === match.team_b_id)
             .sort((a, b) => a.level_index - b.level_index)
         : [];
+    const allPlayersPool = buildAllPlayersList(state.teamPairs || [], adminState?.registrations || [], state.teams || []);
+
+    const buildSubLineupOptionsHtml = (sideTeamPairs, sideTeam, currentVal, defaultVal, trainingMode) => {
+        const curClean = String(currentVal || '').trim();
+        const curKey = curClean.toLowerCase();
+        const defKey = String(defaultVal || '').trim().toLowerCase();
+        const teamKeys = new Set();
+        const teamEntries = [];
+
+        if (!trainingMode && Array.isArray(sideTeamPairs)) {
+            for (const p of sideTeamPairs) {
+                for (const field of ['player_1', 'player_2']) {
+                    const name = String(p?.[field] || '').trim();
+                    if (!name || name === '?') continue;
+                    const key = name.toLowerCase();
+                    if (teamKeys.has(key)) continue;
+                    teamKeys.add(key);
+                    const metaLvl = p.level_index ? `Lv${p.level_index}` : '';
+                    const isDef = defKey && key === defKey;
+                    teamEntries.push({
+                        value: name,
+                        key,
+                        label: `${name}${metaLvl ? ` (${metaLvl})` : ''}${isDef ? ' ★ Mặc định' : ''}`
+                    });
+                }
+            }
+        }
+
+        const otherEntries = allPlayersPool.filter((p) => !teamKeys.has(p.key));
+        const hasCurrentInLists = curKey && (teamEntries.some((p) => p.key === curKey) || otherEntries.some((p) => p.key === curKey));
+
+        let html = `<option value="" ${!curClean ? 'selected' : ''}>— Chưa chọn —</option>`;
+        if (curClean && !hasCurrentInLists) {
+            html += `<option value="${escapeHtml(curClean)}" selected>${escapeHtml(curClean)}</option>`;
+        }
+        if (teamEntries.length > 0) {
+            html += `<optgroup label="Thành viên ${escapeHtml(sideTeam?.name || 'Đội')}">${teamEntries.map((p) => `<option value="${escapeHtml(p.value)}" ${p.key === curKey ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}</optgroup>`;
+        }
+        if (otherEntries.length > 0) {
+            const grpLbl = trainingMode ? 'Tất cả người chơi' : 'Người chơi khác';
+            html += `<optgroup label="${grpLbl}">${otherEntries.map((p) => `<option value="${escapeHtml(p.value)}" ${p.key === curKey ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}</optgroup>`;
+        }
+        return html;
+    };
     const subCardsHtml = evalTm.subMatches.map((sm, idx) => {
         const subLvl = Number(sm.level_index) || 1;
         const isTrainingSub = isTraining || sm?.format_override?.matchMode === 'training';
@@ -475,12 +521,59 @@ function renderScoreOperatorSubtab(state, adminState) {
             ? `<span class="scorer-vs-badge has-score tabular">${ev.setsWonA} - ${ev.setsWonB}</span>`
             : '<span class="scorer-vs-badge">VS</span>';
         const isExpanded = Boolean(adminState?.expandedSubs?.[sm.id]);
+        const isLineupLocked = hasStartedSub || subStatus === 'live' || subStatus === 'completed';
+        const isCustomLineup = !isTrainingSub && hasCustomSubMatchLineup(sm, basePairA, basePairB);
+        const isLineupEditorOpen = !isLineupLocked && Boolean(adminState?.lineupEditSubs?.[sm.id]);
         const subStatusText = subStatus === 'live'
             ? 'Đang đấu'
             : (subStatus === 'ready' ? 'Sắp đấu' : (subStatus === 'completed' ? 'Hoàn thành' : 'Chưa đấu'));
         const toggleTitle = isExpanded
             ? 'Thu gọn chi tiết từng set và thông tin phía dưới'
             : 'Mở chi tiết từng set và thông tin phía dưới';
+
+        const lineupEditorHtml = isLineupEditorOpen
+            ? `
+                <div class="sub-lineup-editor" data-sub-lineup-editor="${escapeHtml(sm.id)}">
+                    <div class="sub-lineup-editor-head">
+                        <span class="sub-lineup-editor-title">Đổi người <small>(chỉ áp dụng riêng trận này, không ảnh hưởng vòng khác)</small></span>
+                        ${!isTrainingSub && isCustomLineup
+                    ? `<button type="button" class="btn btn-secondary btn-sm sub-lineup-reset-btn" data-action="reset-sub-lineup" data-sub-id="${escapeHtml(sm.id)}" title="Đưa đội hình trận này về mặc định theo Thiết Lập Đội">↺ Về mặc định</button>`
+                    : ''
+                }
+                    </div>
+                    <div class="sub-lineup-editor-grid">
+                        <div class="sub-lineup-side" style="--side-color:${escapeHtml(teamA?.color || '#2563EB')};">
+                            <div class="sub-lineup-side-head">
+                                <span class="scorer-pair-code" style="background:${escapeHtml(teamA?.color || '#2563EB')}">${escapeHtml(pairACode)}</span>
+                                <strong>${escapeHtml(teamA?.name || 'Đội 1')}</strong>
+                            </div>
+                            <div class="sub-lineup-selects">
+                                <select class="form-select sub-lineup-select" data-action="sub-lineup-player" data-sub-id="${escapeHtml(sm.id)}" data-field="pairAPlayer1" aria-label="Người chơi 1 ${escapeHtml(pairACode)}">
+                                    ${buildSubLineupOptionsHtml(allTeamAPairs, teamA, pairA?.player_1, basePairA?.player_1, isTrainingSub)}
+                                </select>
+                                <select class="form-select sub-lineup-select" data-action="sub-lineup-player" data-sub-id="${escapeHtml(sm.id)}" data-field="pairAPlayer2" aria-label="Người chơi 2 ${escapeHtml(pairACode)}">
+                                    ${buildSubLineupOptionsHtml(allTeamAPairs, teamA, pairA?.player_2, basePairA?.player_2, isTrainingSub)}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="sub-lineup-side" style="--side-color:${escapeHtml(teamB?.color || '#E05328')};">
+                            <div class="sub-lineup-side-head">
+                                <span class="scorer-pair-code" style="background:${escapeHtml(teamB?.color || '#E05328')}">${escapeHtml(pairBCode)}</span>
+                                <strong>${escapeHtml(teamB?.name || 'Đội 2')}</strong>
+                            </div>
+                            <div class="sub-lineup-selects">
+                                <select class="form-select sub-lineup-select" data-action="sub-lineup-player" data-sub-id="${escapeHtml(sm.id)}" data-field="pairBPlayer1" aria-label="Người chơi 1 ${escapeHtml(pairBCode)}">
+                                    ${buildSubLineupOptionsHtml(allTeamBPairs, teamB, pairB?.player_1, basePairB?.player_1, isTrainingSub)}
+                                </select>
+                                <select class="form-select sub-lineup-select" data-action="sub-lineup-player" data-sub-id="${escapeHtml(sm.id)}" data-field="pairBPlayer2" aria-label="Người chơi 2 ${escapeHtml(pairBCode)}">
+                                    ${buildSubLineupOptionsHtml(allTeamBPairs, teamB, pairB?.player_2, basePairB?.player_2, isTrainingSub)}
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `
+            : '';
 
         return `
             <div class="scorer-sub-card status-${escapeHtml(subStatus)} lv-${lvlTier} ${isExpanded ? 'is-expanded' : 'is-collapsed'}">
@@ -532,7 +625,12 @@ function renderScoreOperatorSubtab(state, adminState) {
                             <button type="button" class="quick-chip ready ${subStatus === 'ready' ? 'active' : ''}" data-action="quick-sub-status" data-sub-id="${escapeHtml(sm.id)}" data-status="ready">Sắp đấu</button>
                             <button type="button" class="quick-chip live ${subStatus === 'live' ? 'active' : ''}" data-action="quick-sub-status" data-sub-id="${escapeHtml(sm.id)}" data-status="live">Đang đấu</button>
                             <button type="button" class="quick-chip completed ${subStatus === 'completed' ? 'active' : ''}" data-action="quick-sub-status" data-sub-id="${escapeHtml(sm.id)}" data-status="completed">Hoàn thành</button>
+                            ${!isLineupLocked
+                    ? `<button type="button" class="quick-chip lineup-edit-chip ${isLineupEditorOpen || isCustomLineup ? 'active' : ''}" data-action="toggle-sub-lineup-edit" data-sub-id="${escapeHtml(sm.id)}" aria-expanded="${isLineupEditorOpen ? 'true' : 'false'}" title="Chọn người chơi riêng cho trận này trước khi thi đấu">Đổi người${isCustomLineup ? ' ✓' : ''}</button>`
+                    : ''
+                }
                         </div>
+                        ${lineupEditorHtml}
                         <div class="scorer-sub-settings-grid">
                             <div>
                                 <label class="form-label" style="font-size:11px;margin-bottom:3px;">Sân riêng</label>
@@ -728,10 +826,48 @@ function renderTeamsEditorSubtab(state, adminState) {
                 </div>
                 <button type="button" class="btn btn-primary btn-sm roster-save-btn" data-action="save-all-roster">Lưu đội hình</button>
             </div>
+            <div class="roster-history-hint">
+                🔒 Thay đổi ở đây chỉ áp dụng cho <strong>các trận chưa đấu</strong> — lịch sử các trận đang đấu / đã hoàn thành được giữ nguyên. Nếu chỉ đổi partner cho 1 trận cụ thể, mở <strong>Cập Nhật Tỉ Số → Đổi người</strong>.
+            </div>
 
             <div id="admin-roster-editor" class="roster-teams-list">
                 ${teamEditorsHtml}
             </div>
+        </div>
+    `;
+}
+
+function renderVnDateInputHtml(name, isoValue = '', idAttr = '') {
+    const vnValue = formatDateToDDMMYYYY(isoValue);
+    return `
+        <div class="vn-date-field">
+            <input
+                ${idAttr ? `id="${escapeHtml(idAttr)}"` : ''}
+                type="text"
+                inputmode="numeric"
+                name="${escapeHtml(name)}"
+                class="form-input vn-date-input"
+                value="${escapeHtml(vnValue)}"
+                placeholder="dd/mm/yyyy"
+                maxlength="10"
+                autocomplete="off"
+                data-vn-date-input="true"
+            >
+            <input
+                type="date"
+                class="vn-date-picker-native"
+                value="${escapeHtml(isoValue || '')}"
+                tabindex="-1"
+                aria-hidden="true"
+                data-action="vn-date-picker-sync"
+            >
+            <button
+                type="button"
+                class="vn-date-picker-btn"
+                data-action="open-vn-date-picker"
+                title="Chọn ngày trên lịch"
+                aria-label="Chọn ngày trên lịch"
+            >📅</button>
         </div>
     `;
 }
@@ -819,8 +955,8 @@ function renderScheduleEditorSubtab(state, adminState = {}) {
                                 <input name="court" class="form-input" value="${escapeHtml(tm.court)}" placeholder="VD: Sân 1">
                             </div>
                             <div>
-                                <label class="form-label">Ngày thi đấu</label>
-                                <input type="date" name="scheduled_date" class="form-input" value="${escapeHtml(parsedSched.date)}">
+                                <label class="form-label">Ngày thi đấu (dd/mm/yyyy)</label>
+                                ${renderVnDateInputHtml('scheduled_date', parsedSched.date)}
                             </div>
                             <div>
                                 <label class="form-label">Giờ thi đấu</label>
@@ -950,8 +1086,8 @@ function renderScheduleEditorSubtab(state, adminState = {}) {
                     ${customMatchFieldsHtml}
                     <div class="sched-add-row-2">
                         <div class="sched-field">
-                            <label class="form-label" for="sched-date">Ngày thi đấu</label>
-                            <input id="sched-date" type="date" name="scheduled_date" class="form-input">
+                            <label class="form-label" for="sched-date">Ngày thi đấu (dd/mm/yyyy)</label>
+                            ${renderVnDateInputHtml('scheduled_date', '', 'sched-date')}
                         </div>
                         <div class="sched-field">
                             <label class="form-label" for="sched-time">Giờ</label>

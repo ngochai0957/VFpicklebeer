@@ -726,8 +726,47 @@ export function parseScheduleValue(raw) {
     return { date: '', time: text };
 }
 
+export function parseDateToISO(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+
+    let yyyy = 0;
+    let mm = 0;
+    let dd = 0;
+
+    const isoMatch = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    const vnMatch = text.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (isoMatch) {
+        yyyy = Number(isoMatch[1]);
+        mm = Number(isoMatch[2]);
+        dd = Number(isoMatch[3]);
+    } else if (vnMatch) {
+        dd = Number(vnMatch[1]);
+        mm = Number(vnMatch[2]);
+        yyyy = Number(vnMatch[3]);
+    } else {
+        return '';
+    }
+
+    if (yyyy < 1900 || yyyy > 2999 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return '';
+    const check = new Date(Date.UTC(yyyy, mm - 1, dd));
+    if (check.getUTCFullYear() !== yyyy || check.getUTCMonth() + 1 !== mm || check.getUTCDate() !== dd) {
+        return '';
+    }
+
+    return `${String(yyyy).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+}
+
+export function formatDateToDDMMYYYY(raw) {
+    const iso = parseDateToISO(raw);
+    if (!iso) return '';
+    const [yyyy, mm, dd] = iso.split('-');
+    return `${dd}/${mm}/${yyyy}`;
+}
+
 export function combineScheduleValue(dateStr, timeStr) {
-    const d = String(dateStr || '').trim();
+    const rawDate = String(dateStr || '').trim();
+    const d = parseDateToISO(rawDate) || rawDate;
     const t = String(timeStr || '').trim();
     if (d && t) return `${d} · ${t}`;
     return d || t || '';
@@ -736,11 +775,8 @@ export function combineScheduleValue(dateStr, timeStr) {
 export function formatScheduleDisplay(dateStr, timeStr) {
     const d = String(dateStr || '').trim();
     const t = String(timeStr || '').trim();
-    let dateLabel = d;
-    const iso = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (iso) {
-        dateLabel = `${iso[3]}/${iso[2]}/${iso[1]}`;
-    }
+    const vnDate = formatDateToDDMMYYYY(d);
+    const dateLabel = vnDate || d;
     if (dateLabel && t) return `${dateLabel} · ${t}`;
     return dateLabel || t || '';
 }
@@ -1643,6 +1679,59 @@ export function resolveSubMatchPairPlayers(subMatch, pair, sideKey = 'a') {
         player_2: ovP2 || pair.player_2 || '',
         hasFlexibleOverride: Boolean(ovP1 || ovP2)
     };
+}
+
+/**
+ * Checks whether a sub-match has custom player names that differ from its team's base roster pair.
+ */
+export function hasCustomSubMatchLineup(subMatch, basePairA = null, basePairB = null) {
+    const ov = subMatch?.format_override;
+    if (!ov || typeof ov !== 'object') return false;
+    const norm = (v) => String(v || '').trim().toLowerCase();
+    const diffA1 = ov.pairAPlayer1 && norm(ov.pairAPlayer1) !== norm(basePairA?.player_1);
+    const diffA2 = ov.pairAPlayer2 && norm(ov.pairAPlayer2) !== norm(basePairA?.player_2);
+    const diffB1 = ov.pairBPlayer1 && norm(ov.pairBPlayer1) !== norm(basePairB?.player_1);
+    const diffB2 = ov.pairBPlayer2 && norm(ov.pairBPlayer2) !== norm(basePairB?.player_2);
+    return Boolean(diffA1 || diffA2 || diffB1 || diffB2);
+}
+
+/**
+ * Freezes (snapshots) the effective 4 player names into `subMatch.format_override`
+ * so editing Team Roster later for future rounds never alters completed or live match history.
+ */
+export function snapshotSubMatchLineup(subMatch, teamPairs = [], teamMatch = null) {
+    if (!subMatch) return null;
+    const prevOv = (subMatch.format_override && typeof subMatch.format_override === 'object')
+        ? { ...subMatch.format_override }
+        : {};
+    const pairs = Array.isArray(teamPairs) ? teamPairs : [];
+    const subLvl = Number(subMatch.level_index) || 1;
+    const isTraining = prevOv.matchMode === 'training' || (!teamMatch?.team_a_id && !teamMatch?.team_b_id && !subMatch.pair_a_id && !subMatch.pair_b_id);
+
+    const basePairA = !isTraining
+        ? ((subMatch.pair_a_id ? pairs.find((p) => p.id === subMatch.pair_a_id) : null)
+            || (teamMatch?.team_a_id ? pairs.find((p) => p.team_id === teamMatch.team_a_id && Number(p.level_index) === subLvl) : null))
+        : null;
+    const basePairB = !isTraining
+        ? ((subMatch.pair_b_id ? pairs.find((p) => p.id === subMatch.pair_b_id) : null)
+            || (teamMatch?.team_b_id ? pairs.find((p) => p.team_id === teamMatch.team_b_id && Number(p.level_index) === subLvl) : null))
+        : null;
+
+    const effA = resolveSubMatchPairPlayers(subMatch, basePairA, 'a');
+    const effB = resolveSubMatchPairPlayers(subMatch, basePairB, 'b');
+
+    const pA1 = String(effA?.player_1 || '').trim();
+    const pA2 = String(effA?.player_2 || '').trim();
+    const pB1 = String(effB?.player_1 || '').trim();
+    const pB2 = String(effB?.player_2 || '').trim();
+
+    if (pA1) prevOv.pairAPlayer1 = pA1;
+    if (pA2) prevOv.pairAPlayer2 = pA2;
+    if (pB1) prevOv.pairBPlayer1 = pB1;
+    if (pB2) prevOv.pairBPlayer2 = pB2;
+    prevOv.lineupLocked = true;
+
+    return prevOv;
 }
 
 /**

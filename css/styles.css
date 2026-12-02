@@ -7913,6 +7913,219 @@ body.tv-mode .main-container {
     }
 }
 
+/* ============================================================================
+   Per-Match Lineup Override & History Lock (Admin Scorer + Roster Hint)
+   ============================================================================ */
+.roster-history-hint {
+    margin: -4px 0 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    color: #475569;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.roster-history-hint strong {
+    color: #0F172A;
+    font-weight: 700;
+}
+
+.sub-lineup-custom-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1px;
+    background: #FEF3C7;
+    color: #B45309;
+    border: 1px solid #FCD34D;
+    white-space: nowrap;
+}
+
+.quick-chip.lineup-edit-chip {
+    margin-left: auto;
+    background: #F8FAFC;
+    border-color: #CBD5E1;
+    color: #1E293B;
+    font-weight: 700;
+}
+
+.quick-chip.lineup-edit-chip:hover {
+    background: #EFF6FF;
+    border-color: #60A5FA;
+    color: #1D4ED8;
+}
+
+.quick-chip.lineup-edit-chip.active {
+    background: #EFF6FF;
+    border-color: #2563EB;
+    color: #1D4ED8;
+}
+
+.sub-lineup-locked-pill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 99px;
+    background: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.sub-lineup-editor {
+    border: 1px solid #BFDBFE;
+    background: linear-gradient(180deg, #F8FBFF 0%, #FFFFFF 100%);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.sub-lineup-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.sub-lineup-editor-title {
+    font-size: 12px;
+    font-weight: 750;
+    color: #1E3A8A;
+    line-height: 1.35;
+}
+
+.sub-lineup-editor-title small {
+    font-weight: 500;
+    color: #64748B;
+}
+
+.sub-lineup-reset-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+    line-height: 1.2;
+}
+
+.sub-lineup-editor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.sub-lineup-side {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--side-color, #2563EB);
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+
+.sub-lineup-side-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.sub-lineup-side-head strong {
+    font-size: 12.5px;
+    font-weight: 750;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sub-lineup-selects {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sub-lineup-select {
+    width: 100%;
+    padding: 6px 9px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border-radius: 7px;
+}
+
+@media (max-width: 640px) {
+    .sub-lineup-editor-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .quick-chip.lineup-edit-chip,
+    .sub-lineup-locked-pill {
+        margin-left: 0;
+    }
+}
+
+/* Vietnamese dd/mm/yyyy Date Input with Optional Calendar Trigger */
+.vn-date-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.vn-date-input {
+    width: 100%;
+    padding-right: 36px;
+    font-variant-numeric: tabular-nums;
+}
+
+.vn-date-picker-native {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.vn-date-picker-btn {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.vn-date-picker-btn:hover {
+    background: var(--paper-2);
+    color: var(--ink);
+}
+
 @media print {
     .site-header,
     .filter-bar,
