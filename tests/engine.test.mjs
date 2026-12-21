@@ -1376,6 +1376,35 @@ test('custom Training match option (cross-team 2-player selection) and flexible 
     const settings1Html = renderAdminTab(state1Pt, { subtab: 'settings' }, 'local');
     assert.ok(standings1Html.includes('Thắng 1 trận = 1 điểm'));
     assert.ok(rules1Html.includes('Thắng 1 trận = 1 điểm'));
+    assert.ok(rules1Html.includes('3 Set thắng 2 (Best of 3)'));
+    assert.ok(rules1Html.includes('Đổi sân khi một bên đạt <strong>6 điểm</strong>'));
+
+    // Official tournament rules rendering (Bo1, 11 win-by-2 cap 15, no court switch when 0)
+    const stateOfficialRules = {
+        ...state,
+        tournament: {
+            ...state.tournament,
+            config: {
+                ...state.tournament.config,
+                bestOf: 1,
+                pointsPerSet: 11,
+                winByTwo: true,
+                pointCap: 15,
+                switchCourtAtPoint: 0
+            }
+        }
+    };
+    const officialRulesHtml = renderRulesTab(stateOfficialRules);
+    assert.ok(officialRulesHtml.includes('1 Set duy nhất (Best of 1)'));
+    assert.equal(officialRulesHtml.includes('3 Set thắng 2 (Best of 1)'), false);
+    assert.ok(officialRulesHtml.includes('Không đổi sân giữa trận'));
+    assert.equal(officialRulesHtml.includes('Đổi sân khi một bên đạt <strong>6 điểm</strong>'), false);
+    assert.ok(officialRulesHtml.includes('28/12/2026 · 2:00 PM'));
+    assert.ok(officialRulesHtml.includes('oẳn tù xì'));
+    assert.ok(officialRulesHtml.includes('Kitchen'));
+    assert.ok(officialRulesHtml.includes('Double Bounce'));
+    assert.ok(officialRulesHtml.includes('Nguyên tắc điều phối 2 sân thi đấu'));
+    assert.ok(officialRulesHtml.includes('Số trận Team Match thắng'));
     assert.ok(settings1Html.includes('id="set-t-pts-win"'));
     assert.ok(settings1Html.includes('name="pointsPerWin"'));
     assert.ok(settings1Html.includes('value="1"'));

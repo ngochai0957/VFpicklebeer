@@ -3157,7 +3157,7 @@ textarea:focus-visible {
 
 .rule-step-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 10px;
     margin-bottom: 10px;
 }
@@ -3176,11 +3176,24 @@ textarea:focus-visible {
     flex-shrink: 0;
 }
 
+.rule-step-title-wrap {
+    min-width: 0;
+}
+
 .rule-step-card h3 {
     margin: 0;
     font-size: 15px;
     font-weight: 700;
+    line-height: 1.35;
+    padding-top: 2px;
     color: var(--ink);
+}
+
+.rule-step-sub {
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--primary);
 }
 
 .rule-step-card ul,
@@ -3197,6 +3210,31 @@ textarea:focus-visible {
 
 .rule-step-card strong {
     color: var(--ink);
+}
+
+.rules-official-time {
+    margin-top: 4px;
+    font-size: 13.5px;
+    color: var(--muted);
+}
+
+.rules-official-time strong {
+    font-size: 13.5px;
+    color: var(--primary);
+}
+
+.rules-detail-block {
+    margin-top: 28px;
+}
+
+.rule-step-card-wide {
+    grid-column: 1 / -1;
+}
+
+.rules-dispatch-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 4px 24px;
 }
 
 /* ── Round Summary Strip ─────────────────────────────────────────────────── */

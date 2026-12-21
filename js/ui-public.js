@@ -1282,6 +1282,15 @@ export function renderRulesTab(state) {
     const rrMatches = (state.teamMatches || [])
         .filter((m) => (m.stage || 'round_robin') === 'round_robin')
         .sort((a, b) => (a.round_number ?? 1) - (b.round_number ?? 1) || (a.sort_order ?? 1) - (b.sort_order ?? 1));
+    const totalSubMatches = rrMatches.length * config.levelsCount;
+
+    const bestOfLabel = config.bestOf === 1
+        ? '1 Set duy nhất (Best of 1)'
+        : (config.bestOf === 5 ? '5 Set thắng 3 (Best of 5)' : `3 Set thắng 2 (Best of ${config.bestOf})`);
+    const scoringShort = `${config.pointsPerSet} chạm${config.winByTwo ? ' – Cách biệt 2' : ''}${config.pointCap > 0 ? ` – Max ${config.pointCap}` : ''}`;
+    const switchCourtText = config.switchCourtAtPoint > 0
+        ? `Đổi sân khi một bên đạt <strong>${config.switchCourtAtPoint} điểm</strong>.`
+        : '<strong>Không đổi sân giữa trận</strong> trừ khi có 1 bên yêu cầu.';
 
     const rrRoundsHtml = renderRoundSummaryTable(rrMatches, {
         teamsMap,
@@ -1300,10 +1309,11 @@ export function renderRulesTab(state) {
                 <div>
                     <div class="section-sub" style="text-transform:uppercase;letter-spacing:0.8px;font-weight:700;color:var(--primary);">Quy mô giải đấu</div>
                     <strong>${totalPairs} cặp &rarr; ${teamCount} đội &rarr; ${config.levelsCount} cặp/đội</strong>
+                    <div class="rules-official-time">Thời gian thi đấu chính thức: <strong>28/12/2026 · 2:00 PM</strong></div>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                     <span class="tag tag-round">Vòng tròn ${config.doubleRoundRobin ? '2 lượt' : '1 lượt'} (${rrRounds} vòng)</span>
-                    <span class="tag tag-playoff">Best of ${config.bestOf} · ${config.pointsPerSet} điểm</span>
+                    <span class="tag tag-playoff">Best of ${config.bestOf} · ${scoringShort}</span>
                 </div>
             </div>
 
@@ -1324,13 +1334,13 @@ export function renderRulesTab(state) {
                 <article class="rule-step-card">
                     <div class="rule-step-head">
                         <span class="rule-step-badge">02</span>
-                        <h3>Lịch, Thứ tự lượt &amp; Quy tắc chính</h3>
+                        <h3>Thể thức trận &amp; Điểm số</h3>
                     </div>
                     <ul>
-                        <li><strong>2 sân thi đấu</strong> · Thứ tự ra sân: <strong>Lượt 1: Group 3 (2 trận) &rarr; Lượt 2: Group 2 (2 trận) &rarr; Lượt 3: Group 1 (2 trận)</strong>.</li>
-                        <li>Mỗi trận thi đấu <strong>3 Set thắng 2 (Best of ${config.bestOf})</strong>, mỗi Set chạm <strong>${config.pointsPerSet} điểm</strong>${config.winByTwo ? ', thắng cách &ge; 2 điểm' : ''}${config.pointCap > 0 ? `, tối đa <strong>${config.pointCap} điểm</strong>` : ''}.</li>
-                        <li><strong>Đổi sân khi một bên đạt ${config.switchCourtAtPoint || 6} điểm.</strong> Nghỉ giữa trận tối thiểu 3–5 phút (nếu cần).</li>
-                        <li>Thi đấu đầy đủ <strong>${config.levelsCount} trận mỗi cuộc đối đầu</strong> (tổng 18 trận, &approx; 3 giờ, ~12–15 phút/trận) ngay cả khi đã xác định đội thắng.</li>
+                        <li>Mỗi trận cặp thi đấu <strong>${bestOfLabel}</strong>, mỗi Set <strong>${scoringShort}</strong>.</li>
+                        <li><strong>Chỉ bên phát bóng mới được ghi điểm.</strong> ${config.pointCap > 0 ? `Chạm <strong>${config.pointCap} điểm</strong> là thắng ngay, kể cả tỷ số <span style="white-space:nowrap;">${config.pointCap}&ndash;${config.pointCap - 1}</span>.` : ''}</li>
+                        <li>${switchCourtText}</li>
+                        <li>Thi đấu đầy đủ <strong>${config.levelsCount} trận cặp mỗi cuộc đối đầu</strong>${totalSubMatches > 0 ? ` (tổng ${totalSubMatches} trận vòng tròn)` : ''} ngay cả khi đã xác định đội thắng.</li>
                     </ul>
                 </article>
 
@@ -1340,11 +1350,117 @@ export function renderRulesTab(state) {
                         <h3>Tính điểm &amp; Thứ tự xếp hạng đội</h3>
                     </div>
                     <ol>
-                        <li><strong>Tổng điểm trận</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
-                        <li><strong>Thời gian trung bình của mỗi trận</strong> (trường hợp bằng điểm: đội có thời gian trung bình kết thúc trận nhanh hơn xếp trên)</li>
-                        <li><strong>Tổng số trận cặp thắng &amp; Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua)</li>
+                        <li><strong>Tổng điểm giải</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
+                        <li><strong>Số trận Team Match thắng</strong></li>
+                        <li><strong>Thời gian trung bình mỗi trận</strong> (khi bằng điểm: đội có thời gian trung bình nhanh hơn xếp trên)</li>
+                        <li><strong>Tổng số trận cặp thắng</strong></li>
+                        <li><strong>Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua), tiếp theo là hiệu số Set và tổng điểm ghi</li>
                     </ol>
                 </article>
+            </div>
+
+            <div class="rules-detail-block">
+                <div class="section-header">
+                    <h3 class="section-title">Quy Định Thi Đấu Chính Thức</h3>
+                    <span class="section-sub">Áp dụng cho toàn bộ các trận trong giải</span>
+                </div>
+
+                <div class="rules-cards-grid">
+                    <article class="rule-step-card">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">1</span>
+                            <div class="rule-step-title-wrap">
+                                <h3>Điểm số</h3>
+                                <div class="rule-step-sub">${scoringShort}</div>
+                            </div>
+                        </div>
+                        <ul>
+                            <li>Đạt từ <strong>${config.pointsPerSet} điểm</strong>${config.winByTwo ? ' và cách biệt ít nhất <strong>2 điểm</strong>' : ''} thì thắng.</li>
+                            ${config.winByTwo ? '<li>Nếu chưa cách biệt 2 điểm, tiếp tục thi đấu.</li>' : ''}
+                            ${config.pointCap > 0 ? `<li>Chạm <strong>${config.pointCap} điểm</strong> là thắng ngay, kể cả tỷ số <strong style="white-space:nowrap;">${config.pointCap}&ndash;${config.pointCap - 1}</strong>.</li>` : ''}
+                            <li>Chỉ bên phát bóng mới được ghi điểm.</li>
+                        </ul>
+                    </article>
+
+                    <article class="rule-step-card">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">2</span>
+                            <h3>Phát bóng &amp; chọn sân</h3>
+                        </div>
+                        <ul>
+                            <li>Mỗi cặp cử một người đại diện <strong>oẳn tù xì</strong>.</li>
+                            <li>Bên thắng phát bóng trước, bên thua chọn sân.</li>
+                            <li>${switchCourtText}</li>
+                        </ul>
+                    </article>
+
+                    <article class="rule-step-card">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">3</span>
+                            <h3>Quy ước bóng IN/OUT &amp; chạm vạch</h3>
+                        </div>
+                        <ul>
+                            <li>Bóng chạm bất kỳ phần nào của vạch giới hạn sân được tính là <strong>IN</strong>; rơi hoàn toàn ngoài vạch được tính là <strong>OUT</strong>.</li>
+                            <li>Riêng khi phát bóng: bóng chạm vạch bếp (<strong>Kitchen</strong>) được tính là <strong>lỗi</strong>; chạm các vạch còn lại của ô đích là hợp lệ.</li>
+                            <li>Hai cặp tự thống nhất tình huống IN/OUT (với sự hỗ trợ của khán giả). Nếu không thống nhất được thì <strong>đánh lại pha bóng</strong>, giữ nguyên điểm số và lượt phát bóng.</li>
+                        </ul>
+                    </article>
+
+                    <article class="rule-step-card">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">4</span>
+                            <h3>Quy định khu vực bếp (Kitchen)</h3>
+                        </div>
+                        <ul>
+                            <li>Vạch bếp được tính là <strong>một phần của khu vực bếp</strong>.</li>
+                            <li>Không được đánh bóng trực tiếp trên không (<strong>volley</strong>) khi chân hoặc bất kỳ bộ phận nào của cơ thể đang chạm bếp hoặc vạch bếp.</li>
+                            <li>Sau khi volley, nếu quán tính khiến người chơi bước, ngã hoặc chạm (bao gồm chống vợt) vào bếp thì vẫn tính là <strong>lỗi</strong>, kể cả khi pha bóng đã kết thúc.</li>
+                            <li>Được phép đứng trong bếp để đánh bóng đã nảy.</li>
+                        </ul>
+                    </article>
+
+                    <article class="rule-step-card">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">5</span>
+                            <div class="rule-step-title-wrap">
+                                <h3>Hai lần nảy bóng</h3>
+                                <div class="rule-step-sub">Double Bounce Rule</div>
+                            </div>
+                        </div>
+                        <ul>
+                            <li>Bên nhận giao bóng phải để bóng nảy <strong>một lần</strong> trước khi đánh trả.</li>
+                            <li>Bên giao bóng cũng phải để bóng trả về nảy <strong>một lần</strong> trước khi đánh.</li>
+                            <li>Sau đó, hai bên được phép volley hoặc đánh bóng sau khi nảy.</li>
+                        </ul>
+                    </article>
+
+                    <article class="rule-step-card">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">6</span>
+                            <h3>Các quy định khác</h3>
+                        </div>
+                        <ul>
+                            <li>Bóng phát chạm lưới nhưng vẫn rơi vào đúng khu vực giao bóng hợp lệ thì <strong>tiếp tục thi đấu</strong>.</li>
+                            <li>Người chơi, trang phục hoặc vợt chạm lưới khi bóng còn trong cuộc được tính là <strong>lỗi</strong>.</li>
+                            <li>Các tranh chấp khác không thể tự giải quyết sẽ do <strong>BTC quyết định</strong>.</li>
+                        </ul>
+                    </article>
+
+                    <article class="rule-step-card rule-step-card-wide">
+                        <div class="rule-step-head">
+                            <span class="rule-step-badge">&check;</span>
+                            <h3>Nguyên tắc điều phối 2 sân thi đấu</h3>
+                        </div>
+                        <ul class="rules-dispatch-list">
+                            <li>Sử dụng đồng thời <strong>2 sân</strong>, không phân sân cố định.</li>
+                            <li>Bắt đầu bằng <strong>trận 01 và 02</strong>.</li>
+                            <li>Sân nào trống trước thì tổ chức trận tiếp theo.</li>
+                            <li>Nếu trận tiếp theo có VĐV đang thi đấu hoặc muốn nghỉ giải lao, tạm bỏ qua để tổ chức trận đủ điều kiện kế tiếp.</li>
+                            <li>Ưu tiên các trận đã bị tạm hoãn ngay khi đủ nhân sự.</li>
+                            <li>Captain chủ động chuẩn bị partner cho các trận <strong>Group 1</strong>.</li>
+                        </ul>
+                    </article>
+                </div>
             </div>
 
             ${rrMatches.length > 0 ? `<div style="margin-top:28px;"><div class="section-header"><h3 class="section-title">Lịch Thi Đấu Vòng Tròn (${rrRounds} vòng)</h3><span class="section-sub">Nhấn tên vòng để xem chi tiết từng Set</span></div>${rrRoundsHtml}</div>` : ''}
