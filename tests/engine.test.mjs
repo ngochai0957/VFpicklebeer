@@ -1594,3 +1594,104 @@ test('Lineup snapshot protects completed rounds when partner changes in later ro
     assert.ok(schedHtml.includes('placeholder="dd/mm/yyyy"'));
     assert.ok(schedHtml.includes('value="02/12/2026"'));
 });
+
+test('Live Streaming Admin, Fixed TV Court Isolation, and Match Replay rendering', () => {
+    const state = createInitialDemoState('live_test');
+    const tm1 = state.teamMatches[0];
+    const tm2 = state.teamMatches[1];
+    tm1.court = 'Court 01';
+    tm1.status = 'live';
+    tm2.court = 'Court 02';
+    tm2.status = 'live';
+
+    const teamA1 = state.teams.find((t) => t.id === tm1.team_a_id);
+    const teamB1 = state.teams.find((t) => t.id === tm1.team_b_id);
+    const teamA2 = state.teams.find((t) => t.id === tm2.team_a_id);
+    const teamB2 = state.teams.find((t) => t.id === tm2.team_b_id);
+
+    state.courts = [
+        { id: '01', court_number: '01', name: 'Court 01', sort_order: 1, is_active: true },
+        { id: '02', court_number: '02', name: 'Court 02', sort_order: 2, is_active: true }
+    ];
+    state.matchStreams = [
+        {
+            id: 'str_1',
+            court_id: '01',
+            team_match_id: tm1.id,
+            room_name: 'court-01-match-1',
+            publisher_id: 'DEVICE-01',
+            status: 'live',
+            is_public: true
+        },
+        {
+            id: 'str_2',
+            court_id: '02',
+            team_match_id: tm2.id,
+            room_name: 'court-02-match-2',
+            publisher_id: 'DEVICE-02',
+            status: 'live',
+            is_public: true
+        }
+    ];
+    state.matchRecordings = [
+        {
+            id: 'rec_1',
+            team_match_id: tm1.id,
+            stream_id: 'str_1',
+            status: 'ready',
+            playback_url: 'https://cdn.example.com/court-01.mp4',
+            duration_seconds: 125
+        },
+        {
+            id: 'rec_2',
+            team_match_id: tm2.id,
+            stream_id: 'str_2',
+            status: 'processing',
+            playback_url: 'https://cdn.example.com/should-not-render.mp4'
+        }
+    ];
+
+    // 1. Admin Live Management Dashboard renders both courts
+    const adminLiveHtml = renderAdminTab(state, { subtab: 'live', liveController: { open: false } }, 'local');
+    assert.ok(adminLiveHtml.includes('Court 01'));
+    assert.ok(adminLiveHtml.includes('Court 02'));
+    assert.ok(adminLiveHtml.includes('DEVICE-01'));
+    assert.ok(adminLiveHtml.includes('DEVICE-02'));
+    assert.ok(adminLiveHtml.includes('#tv/court/01'));
+    assert.ok(adminLiveHtml.includes('#tv/court/02'));
+
+    // 2. Mobile Camera Controller renders simple 1-tap Go Live controls
+    const ctrlHtml = renderAdminTab(state, {
+        subtab: 'live',
+        liveController: { open: true, courtId: '01', teamMatchId: tm1.id, hasPreview: false }
+    }, 'local');
+    assert.ok(ctrlHtml.includes('id="live-camera-preview"'));
+    assert.ok(ctrlHtml.includes('data-action="live-start-camera"'));
+    assert.ok(ctrlHtml.includes('data-action="live-switch-camera"'));
+    assert.ok(ctrlHtml.includes('data-action="live-toggle-mic"'));
+
+    // 3. Fixed TV Court 01 shows ONLY Court 01 stream & match, isolated from Court 02
+    const tv01Html = renderTvModeView(state, { tvCourtId: '01' });
+    assert.ok(tv01Html.includes('data-tv-court="01"'));
+    assert.ok(tv01Html.includes('data-stream-id="str_1"'));
+    assert.ok(tv01Html.includes(teamA1.name));
+    assert.ok(tv01Html.includes(teamB1.name));
+    assert.equal(tv01Html.includes('data-stream-id="str_2"'), false);
+
+    // 4. Fixed TV Court 02 shows ONLY Court 02 stream & match
+    const tv02Html = renderTvModeView(state, { tvCourtId: '02' });
+    assert.ok(tv02Html.includes('data-tv-court="02"'));
+    assert.ok(tv02Html.includes('data-stream-id="str_2"'));
+    assert.ok(tv02Html.includes(teamA2.name));
+    assert.ok(tv02Html.includes(teamB2.name));
+    assert.equal(tv02Html.includes('data-stream-id="str_1"'), false);
+
+    // 5. Match Detail renders <video> only when recording is ready, never when processing
+    const detailReadyHtml = renderTeamMatchDetailModal(tm1.id, state, false);
+    assert.ok(detailReadyHtml.includes('<video class="recording-replay-video"'));
+    assert.ok(detailReadyHtml.includes('https://cdn.example.com/court-01.mp4'));
+
+    const detailProcHtml = renderTeamMatchDetailModal(tm2.id, state, false);
+    assert.ok(detailProcHtml.includes('Đang xử lý video'));
+    assert.equal(detailProcHtml.includes('<video class="recording-replay-video"'), false);
+});

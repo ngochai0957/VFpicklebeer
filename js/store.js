@@ -31,6 +31,23 @@ function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
 }
 
+function defaultCourts(tournamentId) {
+    const base = Array.isArray(APP_CONFIG.COURTS) && APP_CONFIG.COURTS.length > 0
+        ? APP_CONFIG.COURTS
+        : [
+            { id: '01', court_number: '01', name: 'Court 01', sort_order: 1, is_active: true },
+            { id: '02', court_number: '02', name: 'Court 02', sort_order: 2, is_active: true }
+        ];
+    return base.map((c, idx) => ({
+        id: String(c.id || c.court_number || `0${idx + 1}`),
+        tournament_id: tournamentId,
+        court_number: String(c.court_number || c.id || `0${idx + 1}`),
+        name: c.name || `Court 0${idx + 1}`,
+        sort_order: Number(c.sort_order) || idx + 1,
+        is_active: c.is_active !== false
+    }));
+}
+
 function normalizeState(raw, tournamentId) {
     const fallback = createInitialDemoState(tournamentId);
     const tournament = raw?.tournament
@@ -48,7 +65,10 @@ function normalizeState(raw, tournamentId) {
         teamPairs: Array.isArray(raw?.teamPairs) ? raw.teamPairs : [],
         teamMatches: Array.isArray(raw?.teamMatches) ? raw.teamMatches : [],
         subMatches: Array.isArray(raw?.subMatches) ? raw.subMatches : [],
-        registrations: Array.isArray(raw?.registrations) ? raw.registrations : []
+        registrations: Array.isArray(raw?.registrations) ? raw.registrations : [],
+        courts: Array.isArray(raw?.courts) && raw.courts.length > 0 ? raw.courts : defaultCourts(tournamentId),
+        matchStreams: Array.isArray(raw?.matchStreams) ? raw.matchStreams : [],
+        matchRecordings: Array.isArray(raw?.matchRecordings) ? raw.matchRecordings : []
     };
 }
 
@@ -344,6 +364,86 @@ class LocalStore {
         this._write(state);
         return { rows: state.registrations, tableMissing: false };
     }
+
+    async createOrGetStream({ courtId, teamMatchId, subMatchId = null, publisherId = 'LOCAL-DEVICE' }) {
+        const state = this._read();
+        const active = (state.matchStreams || []).find(
+            (s) => s.court_id === courtId && ['created', 'connecting', 'live', 'interrupted', 'ending'].includes(s.status)
+        );
+        if (active) {
+            if (active.team_match_id === teamMatchId && (active.sub_match_id || null) === (subMatchId || null)) {
+                return { stream: active, reused: true };
+            }
+            throw new Error(`Court ${courtId} đang có phiên live khác (${active.room_name}). Hãy kết thúc phiên cũ trước.`);
+        }
+        const stream = {
+            id: `str_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            tournament_id: this.tournamentId,
+            court_id: courtId,
+            team_match_id: teamMatchId,
+            sub_match_id: subMatchId || null,
+            provider: 'livekit',
+            room_name: `court-${courtId}-${teamMatchId}${subMatchId ? `-${subMatchId}` : ''}`,
+            publisher_id: publisherId,
+            status: 'created',
+            is_public: true,
+            created_at: new Date().toISOString()
+        };
+        state.matchStreams = [stream, ...(state.matchStreams || [])];
+        this._write(state);
+        return { stream, reused: false };
+    }
+
+    async startLiveStream(streamId, publisherId) {
+        const state = this._read();
+        const nowIso = new Date().toISOString();
+        let target = null;
+        state.matchStreams = (state.matchStreams || []).map((s) => {
+            if (s.id !== streamId) return s;
+            target = { ...s, status: 'live', started_at: s.started_at || nowIso, publisher_id: publisherId || s.publisher_id };
+            return target;
+        });
+        if (!target) throw new Error('Không tìm thấy phiên live.');
+        const rec = {
+            id: `rec_${Date.now().toString(36)}`,
+            tournament_id: this.tournamentId,
+            team_match_id: target.team_match_id,
+            sub_match_id: target.sub_match_id || null,
+            stream_id: streamId,
+            status: 'recording',
+            started_at: nowIso,
+            created_at: nowIso
+        };
+        state.matchRecordings = [rec, ...(state.matchRecordings || [])];
+        this._write(state);
+        return { stream: target, recording: rec };
+    }
+
+    async stopLiveStream(streamId) {
+        const state = this._read();
+        const nowIso = new Date().toISOString();
+        let target = null;
+        state.matchStreams = (state.matchStreams || []).map((s) => {
+            if (s.id !== streamId) return s;
+            target = { ...s, status: 'ended', ended_at: nowIso };
+            return target;
+        });
+        state.matchRecordings = (state.matchRecordings || []).map((r) =>
+            r.stream_id === streamId && r.status === 'recording'
+                ? { ...r, status: 'processing', ended_at: nowIso }
+                : r
+        );
+        this._write(state);
+        return { stream: target };
+    }
+
+    async getPublisherToken() {
+        throw new Error('Chế độ Demo Local chỉ mô phỏng trạng thái. Hãy kết nối Supabase + LiveKit Edge Functions để phát video thật.');
+    }
+
+    async getViewerToken() {
+        throw new Error('Chế độ Demo Local chưa có luồng WebRTC LiveKit.');
+    }
 }
 
 /**
@@ -473,7 +573,7 @@ class SupabaseStore {
             };
         }
 
-        const [teamsRes, matchesRes] = await Promise.all([
+        const [teamsRes, matchesRes, courtsRes, streamsRes, recordingsRes] = await Promise.all([
             this.supabase
                 .from('teams')
                 .select('*')
@@ -484,7 +584,24 @@ class SupabaseStore {
                 .select('*')
                 .eq('tournament_id', this.tournamentId)
                 .order('round_number', { ascending: true })
-                .order('sort_order', { ascending: true })
+                .order('sort_order', { ascending: true }),
+            this.supabase
+                .from('courts')
+                .select('*')
+                .eq('tournament_id', this.tournamentId)
+                .order('sort_order', { ascending: true }),
+            this.supabase
+                .from('match_streams')
+                .select('*')
+                .eq('tournament_id', this.tournamentId)
+                .order('created_at', { ascending: false })
+                .limit(100),
+            this.supabase
+                .from('match_recordings')
+                .select('*')
+                .eq('tournament_id', this.tournamentId)
+                .order('created_at', { ascending: false })
+                .limit(200)
         ]);
 
         if (teamsRes.error) throw teamsRes.error;
@@ -507,6 +624,10 @@ class SupabaseStore {
         if (pairsRes.error) throw pairsRes.error;
         if (subsRes.error) throw subsRes.error;
 
+        const courts = !courtsRes.error && Array.isArray(courtsRes.data) && courtsRes.data.length > 0
+            ? courtsRes.data
+            : defaultCourts(this.tournamentId);
+
         return {
             isUninitialized: false,
             tournament: {
@@ -516,7 +637,11 @@ class SupabaseStore {
             teams,
             teamPairs: pairsRes.data || [],
             teamMatches,
-            subMatches: subsRes.data || []
+            subMatches: subsRes.data || [],
+            courts,
+            matchStreams: !streamsRes.error && Array.isArray(streamsRes.data) ? streamsRes.data : [],
+            matchRecordings: !recordingsRes.error && Array.isArray(recordingsRes.data) ? recordingsRes.data : [],
+            liveTablesMissing: Boolean(streamsRes.error || recordingsRes.error)
         };
     }
 
@@ -543,6 +668,9 @@ class SupabaseStore {
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'team_pairs' }, scheduleRefresh)
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'team_matches' }, scheduleRefresh)
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'sub_matches' }, scheduleRefresh)
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'courts' }, scheduleRefresh)
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'match_streams' }, scheduleRefresh)
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'match_recordings' }, scheduleRefresh)
                 .subscribe();
         }
 
@@ -847,6 +975,72 @@ class SupabaseStore {
             'Xóa đơn đăng ký'
         );
         return this.fetchRegistrations();
+    }
+
+    async _invokeLiveFunction(fnName, payload, requireAuth = true) {
+        const { data: sessionData } = await this.supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (requireAuth && !accessToken) {
+            throw new Error('Phiên đăng nhập Admin đã hết hạn. Vui lòng đăng nhập lại.');
+        }
+
+        const res = await fetch(`${this.url.replace(/\/$/, '')}/functions/v1/${fnName}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                apikey: this.anonKey,
+                Authorization: `Bearer ${accessToken || this.anonKey}`
+            },
+            body: JSON.stringify(payload || {})
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data?.error || `Edge Function ${fnName} failed (${res.status})`);
+        }
+        return data;
+    }
+
+    async createOrGetStream({ courtId, teamMatchId, subMatchId = null, publisherId = '' }) {
+        return this._invokeLiveFunction('livekit-stream', {
+            action: 'create',
+            tournamentId: this.tournamentId,
+            courtId,
+            teamMatchId,
+            subMatchId,
+            publisherId
+        }, true);
+    }
+
+    async startLiveStream(streamId, publisherId = '') {
+        return this._invokeLiveFunction('livekit-stream', {
+            action: 'start',
+            streamId,
+            publisherId
+        }, true);
+    }
+
+    async stopLiveStream(streamId) {
+        return this._invokeLiveFunction('livekit-stream', {
+            action: 'stop',
+            streamId
+        }, true);
+    }
+
+    async getPublisherToken(streamId, deviceId = '') {
+        return this._invokeLiveFunction('livekit-token', {
+            streamId,
+            role: 'publisher',
+            deviceId
+        }, true);
+    }
+
+    async getViewerToken(streamId, deviceId = '') {
+        return this._invokeLiveFunction('livekit-token', {
+            streamId,
+            role: 'viewer',
+            deviceId
+        }, false);
     }
 }
 

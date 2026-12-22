@@ -43,6 +43,11 @@ import {
     renderEditRegistrationModal
 } from './ui-admin.js';
 import {
+    LivePublisherController,
+    LiveTvViewerController,
+    getOrCreateDeviceId
+} from './live-client.js';
+import {
     renderAwardsTab,
     renderAwardsVisibilityBar,
     renderLiveSpotlight,
@@ -54,7 +59,9 @@ import {
     renderTeamDetailModal,
     renderTeamMatchDetailModal,
     renderTeamsTab,
-    renderTvModeView
+    renderTvCourtScoreboardHtml,
+    renderTvModeView,
+    normalizeCourtCode
 } from './ui-public.js';
 
 const store = createStore();
@@ -69,7 +76,7 @@ function generateSessionMaskSeed() {
 }
 
 const VALID_TABS = new Set(['standings', 'matches', 'teams', 'rules', 'admin']);
-const VALID_ADMIN_SUBTABS = new Set(['scores', 'teams', 'schedule', 'registrations', 'settings']);
+const VALID_ADMIN_SUBTABS = new Set(['scores', 'live', 'teams', 'schedule', 'registrations', 'settings']);
 
 function isRegisterPageMode() {
     if (typeof window === 'undefined') return false;
@@ -81,28 +88,41 @@ function isRegisterPageMode() {
 
 function parseTabFromHash() {
     if (typeof window === 'undefined' || isRegisterPageMode()) {
-        return { tab: 'standings', adminSubtab: 'scores', tvMode: false };
+        return { tab: 'standings', adminSubtab: 'scores', tvMode: false, tvCourtId: null };
     }
     const params = new URLSearchParams(window.location.search);
     const tvQuery = ['1', 'true', 'yes'].includes((params.get('tv') || '').toLowerCase());
+    const courtQuery = params.get('court') ? normalizeCourtCode(params.get('court')) : null;
     const raw = String(window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-    if (raw === 'tv' || tvQuery) {
-        return { tab: 'standings', adminSubtab: 'scores', tvMode: true };
+    if (raw === 'tv' || raw.startsWith('tv/court/') || tvQuery) {
+        const courtFromHash = raw.startsWith('tv/court/')
+            ? normalizeCourtCode(raw.slice('tv/court/'.length))
+            : null;
+        return { tab: 'standings', adminSubtab: 'scores', tvMode: true, tvCourtId: courtFromHash || courtQuery || null };
     }
-    if (!raw) return { tab: 'standings', adminSubtab: 'scores', tvMode: false };
-    const [tabPart, subPart] = raw.split('/');
+    if (!raw) return { tab: 'standings', adminSubtab: 'scores', tvMode: false, tvCourtId: null };
+    const parts = raw.split('/');
+    const [tabPart, subPart, extra1, extra2] = parts;
     const tab = VALID_TABS.has(tabPart) ? tabPart : 'standings';
     const adminSubtab = VALID_ADMIN_SUBTABS.has(subPart) ? subPart : 'scores';
-    return { tab, adminSubtab, tvMode: false };
+    const controllerMatchId = tab === 'admin' && adminSubtab === 'live' && extra1 === 'controller' ? (extra2 || '') : null;
+    return { tab, adminSubtab, tvMode: false, tvCourtId: null, controllerMatchId };
 }
 
 function syncUrlHashWithTab(replace = false) {
     if (typeof window === 'undefined' || isRegisterPageMode()) return;
-    const nextHash = appState.tvMode
-        ? '#tv'
-        : (appState.activeTab === 'admin'
-            ? `#admin/${appState.adminState.subtab || 'scores'}`
-            : `#${appState.activeTab || 'standings'}`);
+    let nextHash = `#${appState.activeTab || 'standings'}`;
+    if (appState.tvMode) {
+        nextHash = appState.tvCourtId ? `#tv/court/${appState.tvCourtId}` : '#tv';
+    } else if (appState.activeTab === 'admin') {
+        if (appState.adminState.subtab === 'live' && appState.adminState.liveController?.open) {
+            nextHash = appState.adminState.liveController.teamMatchId
+                ? `#admin/live/controller/${appState.adminState.liveController.teamMatchId}`
+                : '#admin/live/controller';
+        } else {
+            nextHash = `#admin/${appState.adminState.subtab || 'scores'}`;
+        }
+    }
     if (window.location.hash === nextHash) return;
     if (replace && typeof window.history?.replaceState === 'function') {
         window.history.replaceState(null, '', nextHash);
@@ -121,6 +141,7 @@ const appState = {
     adminEmail: null,
     activeTab: initialRoute.tab,
     tvMode: initialRoute.tvMode,
+    tvCourtId: initialRoute.tvCourtId || null,
     sessionMaskSeed: generateSessionMaskSeed(),
     teamsQuery: '',
     awardsFilters: {
@@ -144,7 +165,18 @@ const appState = {
         registrations: [],
         registrationsTableMissing: false,
         regQuery: '',
-        regStatusFilter: 'all'
+        regStatusFilter: 'all',
+        liveController: {
+            open: initialRoute.controllerMatchId !== null && initialRoute.controllerMatchId !== undefined,
+            courtId: '01',
+            teamMatchId: initialRoute.controllerMatchId || '',
+            subMatchId: '',
+            facingMode: 'environment',
+            micEnabled: true,
+            hasPreview: false,
+            connectionState: 'idle',
+            busy: false
+        }
     },
     registerState: {
         submitting: false,
@@ -160,6 +192,71 @@ const pendingSubSaves = new Map();
 const activeSavePromises = new Map();
 let deferredRender = false;
 let confirmResolver = null;
+
+const livePublisher = new LivePublisherController({
+    onStateChange: (info) => {
+        if (!appState.adminState?.liveController) return;
+        appState.adminState.liveController.facingMode = info.facingMode;
+        appState.adminState.liveController.micEnabled = info.micEnabled;
+        appState.adminState.liveController.hasPreview = info.hasPreview;
+        appState.adminState.liveController.connectionState = info.connectionState;
+    }
+});
+
+const liveTvViewer = new LiveTvViewerController({
+    onStateChange: (info) => {
+        const statusEl = document.getElementById('tv-video-conn-status');
+        const placeholderEl = document.getElementById('tv-video-placeholder');
+        if (statusEl) {
+            const labels = {
+                idle: 'Chưa có camera phát',
+                waiting: 'Đang chờ tín hiệu camera...',
+                connecting: 'Đang kết nối luồng video...',
+                reconnecting: 'Mất kết nối — đang tự động kết nối lại...',
+                live: 'Đang phát trực tiếp (WebRTC)'
+            };
+            statusEl.textContent = labels[info.state] || info.state;
+        }
+        if (placeholderEl) {
+            placeholderEl.classList.toggle('hidden', info.state === 'live');
+        }
+    }
+});
+
+async function syncTvCourtVideoConnection() {
+    if (!appState.tvMode || !appState.tvCourtId || !appState.data) {
+        if (liveTvViewer.currentStreamId) {
+            await liveTvViewer.disconnect();
+        }
+        return;
+    }
+    const normCourt = normalizeCourtCode(appState.tvCourtId);
+    const activeStream = (appState.data.matchStreams || []).find(
+        (s) => normalizeCourtCode(s.court_id) === normCourt && s.status === 'live'
+    );
+    const videoEl = document.getElementById('tv-live-video');
+    if (!activeStream || !videoEl) {
+        if (liveTvViewer.currentStreamId) {
+            await liveTvViewer.disconnect();
+        }
+        return;
+    }
+    if (liveTvViewer.currentStreamId === activeStream.id && (liveTvViewer.state === 'live' || liveTvViewer.state === 'connecting')) {
+        return;
+    }
+    try {
+        const tokenData = await store.getViewerToken(activeStream.id, getOrCreateDeviceId());
+        await liveTvViewer.connectAndWatch({
+            streamId: activeStream.id,
+            url: tokenData.url,
+            token: tokenData.token,
+            videoEl
+        });
+    } catch (err) {
+        const statusEl = document.getElementById('tv-video-conn-status');
+        if (statusEl) statusEl.textContent = err.message || 'Không thể kết nối luồng video';
+    }
+}
 
 function resolveConfirmModal(accepted) {
     const fn = confirmResolver;
@@ -667,11 +764,29 @@ function renderMainContent() {
     }
 
     if (appState.tvMode) {
-        mainEl.innerHTML = renderTvModeView(state);
+        const existingTvCourtShell = mainEl.querySelector('.tv-court-shell');
+        if (appState.tvCourtId && existingTvCourtShell && existingTvCourtShell.dataset.tvCourt === normalizeCourtCode(appState.tvCourtId)) {
+            const scoreHost = document.getElementById('tv-court-scoreboard');
+            if (scoreHost) {
+                scoreHost.innerHTML = renderTvCourtScoreboardHtml(appState.tvCourtId, state);
+            }
+            syncTvCourtVideoConnection();
+            return;
+        }
+        mainEl.innerHTML = renderTvModeView(state, { tvCourtId: appState.tvCourtId });
+        syncTvCourtVideoConnection();
         return;
+    }
+    if (liveTvViewer.currentStreamId) {
+        liveTvViewer.disconnect();
     }
 
     if (appState.activeTab === 'admin' && appState.isAdmin) {
+        // Keep active camera preview/stream element untouched during background realtime refreshes
+        const existingPreview = document.getElementById('live-camera-preview');
+        if (appState.adminState.subtab === 'live' && appState.adminState.liveController?.open && existingPreview && livePublisher.mediaStream) {
+            return;
+        }
         mainEl.innerHTML = renderAdminTab(state, appState.adminState, store.mode);
         return;
     }
@@ -1202,7 +1317,151 @@ function undoLastRallyOutcome(subId, setIdx) {
 async function handleAction(action, el, event) {
     if (action === 'toggle-tv-mode') {
         appState.tvMode = !appState.tvMode;
+        if (!appState.tvMode) appState.tvCourtId = null;
         renderAll();
+        return;
+    }
+
+    if (action === 'tv-unmute-video') {
+        const videoEl = document.getElementById('tv-live-video');
+        if (videoEl) {
+            videoEl.muted = false;
+            await videoEl.play().catch(() => {});
+            el.textContent = '🔊 Đã bật tiếng';
+        }
+        return;
+    }
+
+    if (action === 'open-live-controller') {
+        if (!appState.isAdmin) return;
+        const ctrl = appState.adminState.liveController;
+        ctrl.open = true;
+        if (el.dataset.courtId) ctrl.courtId = normalizeCourtCode(el.dataset.courtId);
+        if (el.dataset.matchId) ctrl.teamMatchId = el.dataset.matchId;
+        ctrl.subMatchId = el.dataset.subId || '';
+        renderAll();
+        return;
+    }
+
+    if (action === 'close-live-controller') {
+        await livePublisher.disconnect({ stopCamera: true });
+        appState.adminState.liveController.open = false;
+        renderAll();
+        return;
+    }
+
+    if (action === 'live-start-camera') {
+        try {
+            const videoEl = document.getElementById('live-camera-preview');
+            await livePublisher.startPreview(videoEl, {
+                facingMode: appState.adminState.liveController.facingMode
+            });
+            appState.adminState.liveController.hasPreview = true;
+            const overlay = document.querySelector('.live-preview-overlay');
+            if (overlay) overlay.remove();
+            showToast('Camera đã sẵn sàng!');
+        } catch (err) {
+            showToast(err.message || 'Không thể mở camera.', true);
+        }
+        return;
+    }
+
+    if (action === 'live-switch-camera') {
+        try {
+            const videoEl = document.getElementById('live-camera-preview');
+            await livePublisher.switchCamera(videoEl);
+            el.textContent = `🔄 Đổi Camera (${livePublisher.facingMode === 'user' ? 'Trước' : 'Sau'})`;
+        } catch (err) {
+            showToast(err.message || 'Không thể đổi camera.', true);
+        }
+        return;
+    }
+
+    if (action === 'live-toggle-mic') {
+        const enabled = await livePublisher.toggleMic();
+        el.textContent = enabled ? '🎙️ Mic: Bật' : '🔇 Mic: Tắt';
+        return;
+    }
+
+    if (action === 'live-go-live') {
+        if (!appState.isAdmin) return;
+        const ctrl = appState.adminState.liveController;
+        const courtId = normalizeCourtCode(el.dataset.courtId || ctrl.courtId || '01');
+        const teamMatchId = el.dataset.matchId || ctrl.teamMatchId;
+        const subMatchId = el.dataset.subId || ctrl.subMatchId || null;
+        if (!teamMatchId) {
+            showToast('Vui lòng chọn trận đấu trước khi bấm Live.', true);
+            return;
+        }
+        ctrl.busy = true;
+        el.disabled = true;
+        el.textContent = 'Đang kết nối Live...';
+        try {
+            const videoEl = document.getElementById('live-camera-preview');
+            if (!livePublisher.mediaStream && videoEl) {
+                await livePublisher.startPreview(videoEl, { facingMode: ctrl.facingMode });
+            }
+            const deviceId = getOrCreateDeviceId();
+            const { stream } = await store.createOrGetStream({
+                courtId,
+                teamMatchId,
+                subMatchId,
+                publisherId: deviceId
+            });
+            if (store.mode === 'supabase') {
+                const tokenData = await store.getPublisherToken(stream.id, deviceId);
+                await livePublisher.connectAndPublish({ url: tokenData.url, token: tokenData.token });
+            }
+            await store.startLiveStream(stream.id, deviceId);
+            appState.data = await store.fetchState();
+            ctrl.busy = false;
+            showToast(`Court ${courtId} đang phát LIVE & ghi hình!`);
+            // Force refresh UI cleanly
+            const existingPreview = document.getElementById('live-camera-preview');
+            if (existingPreview && livePublisher.mediaStream) {
+                const mainEl = document.getElementById('main-root');
+                if (mainEl) mainEl.innerHTML = renderAdminTab(appState.data, appState.adminState, store.mode);
+                const newVideoEl = document.getElementById('live-camera-preview');
+                if (newVideoEl) {
+                    newVideoEl.srcObject = livePublisher.mediaStream;
+                    newVideoEl.play().catch(() => {});
+                }
+            } else {
+                renderAll();
+            }
+        } catch (err) {
+            ctrl.busy = false;
+            el.disabled = false;
+            el.textContent = '● BẮT ĐẦU LIVESTREAM & GHI HÌNH';
+            showToast(err.message || 'Không thể bắt đầu livestream.', true);
+        }
+        return;
+    }
+
+    if (action === 'live-stop-live') {
+        if (!appState.isAdmin) return;
+        const streamId = el.dataset.streamId;
+        if (!streamId) return;
+        const ok = await showConfirmDialog({
+            title: 'Kết thúc Livestream & Lưu Video?',
+            message: 'Phiên livestream trên sân này sẽ dừng và hệ thống sẽ đóng gói lưu video để xem lại trong chi tiết trận đấu.',
+            confirmText: 'Kết thúc Live',
+            tone: 'danger'
+        });
+        if (!ok) return;
+        const ctrl = appState.adminState.liveController;
+        ctrl.busy = true;
+        try {
+            await livePublisher.disconnect({ stopCamera: false });
+            await store.stopLiveStream(streamId);
+            appState.data = await store.fetchState();
+            ctrl.busy = false;
+            showToast('Đã kết thúc Livestream. Video đang được xử lý lưu lại!');
+            renderAll();
+        } catch (err) {
+            ctrl.busy = false;
+            showToast(err.message || 'Lỗi khi kết thúc livestream.', true);
+        }
         return;
     }
 
@@ -2010,6 +2269,24 @@ document.addEventListener('change', async (event) => {
     if (action === 'filter-round') {
         appState.filters.round = target.value;
         renderMainContent();
+        return;
+    }
+
+    if (action === 'live-select-court') {
+        appState.adminState.liveController.courtId = normalizeCourtCode(target.value);
+        renderMainContent();
+        return;
+    }
+
+    if (action === 'live-select-match') {
+        appState.adminState.liveController.teamMatchId = target.value;
+        appState.adminState.liveController.subMatchId = '';
+        renderMainContent();
+        return;
+    }
+
+    if (action === 'live-select-submatch') {
+        appState.adminState.liveController.subMatchId = target.value;
         return;
     }
 
@@ -2906,6 +3183,11 @@ if (typeof window !== 'undefined') {
         appState.activeTab = route.tab;
         appState.adminState.subtab = route.adminSubtab;
         appState.tvMode = Boolean(route.tvMode);
+        appState.tvCourtId = route.tvCourtId || null;
+        if (route.controllerMatchId !== null && route.controllerMatchId !== undefined) {
+            appState.adminState.liveController.open = true;
+            if (route.controllerMatchId) appState.adminState.liveController.teamMatchId = route.controllerMatchId;
+        }
         renderAll();
     };
 

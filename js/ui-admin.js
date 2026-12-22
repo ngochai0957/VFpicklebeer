@@ -1472,6 +1472,234 @@ function renderRegistrationsSubtab(state, adminState, storeMode) {
     `;
 }
 
+function normalizeCourtId(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const m = raw.match(/(\d+)/);
+    if (!m) return raw.toLowerCase();
+    const num = Number(m[1]);
+    return num < 10 ? `0${num}` : String(num);
+}
+
+function renderLiveManagementSubtab(state, adminState) {
+    const config = normalizeConfig(state.tournament?.config);
+    const teamsMap = new Map((state.teams || []).map((t) => [t.id, t]));
+    const courts = Array.isArray(state.courts) && state.courts.length > 0
+        ? state.courts
+        : [
+            { id: '01', court_number: '01', name: 'Court 01' },
+            { id: '02', court_number: '02', name: 'Court 02' }
+        ];
+    const streams = Array.isArray(state.matchStreams) ? state.matchStreams : [];
+    const recordings = Array.isArray(state.matchRecordings) ? state.matchRecordings : [];
+    const liveCtrl = adminState.liveController || {};
+
+    const matchLabel = (tm) => {
+        if (!tm) return 'Chưa chọn trận';
+        const { teamA, teamB } = resolveTeamMatchDisplaySides(tm, teamsMap, state.subMatches);
+        const courtTxt = tm.court ? ` (${tm.court})` : '';
+        return `${tm.round_name}: ${teamA?.name || 'TBD'} vs ${teamB?.name || 'TBD'}${courtTxt}`;
+    };
+
+    const statusBadge = (status) => {
+        const map = {
+            live: { label: '● LIVE', cls: 'tag-status-live' },
+            connecting: { label: 'Đang kết nối...', cls: 'tag-round' },
+            interrupted: { label: 'Mất kết nối', cls: 'tag-status-live' },
+            created: { label: 'Sẵn sàng', cls: 'tag-round' },
+            ended: { label: 'Đã kết thúc', cls: 'tag-status-completed' },
+            failed: { label: 'Lỗi', cls: 'tag-status-live' },
+            recording: { label: '● Đang ghi hình', cls: 'tag-status-live' },
+            processing: { label: '⏳ Đang xử lý', cls: 'tag-round' },
+            ready: { label: '✓ Video sẵn sàng', cls: 'tag-status-completed' },
+            pending: { label: 'Chờ ghi', cls: 'tag-round' }
+        };
+        const info = map[status] || { label: status || 'Chờ', cls: 'tag-round' };
+        return `<span class="tag ${info.cls}">${escapeHtml(info.label)}</span>`;
+    };
+
+    // If Mobile Camera Controller is open
+    if (liveCtrl.open) {
+        const selectedCourt = normalizeCourtId(liveCtrl.courtId || courts[0]?.id || '01');
+        const matches = state.teamMatches || [];
+        const selectedTm = matches.find((m) => m.id === liveCtrl.teamMatchId)
+            || matches.find((m) => normalizeCourtId(m.court) === selectedCourt && m.status !== 'completed')
+            || matches[0]
+            || null;
+
+        const subMatchesForTm = selectedTm
+            ? (state.subMatches || []).filter((sm) => sm.team_match_id === selectedTm.id).sort((a, b) => a.level_index - b.level_index)
+            : [];
+
+        const activeStream = streams.find(
+            (s) => normalizeCourtId(s.court_id) === selectedCourt && ['created', 'connecting', 'live', 'interrupted', 'ending'].includes(s.status)
+        );
+        const activeRec = activeStream
+            ? recordings.find((r) => r.stream_id === activeStream.id)
+            : null;
+        const isStreaming = liveCtrl.connectionState === 'live' || activeStream?.status === 'live';
+
+        const courtOptions = courts.map((c) => {
+            const cid = normalizeCourtId(c.court_number || c.id);
+            return `<option value="${escapeHtml(cid)}" ${cid === selectedCourt ? 'selected' : ''}>${escapeHtml(c.name || `Court ${cid}`)}</option>`;
+        }).join('');
+
+        const matchOptions = matches.map((tm) => (
+            `<option value="${escapeHtml(tm.id)}" ${tm.id === selectedTm?.id ? 'selected' : ''}>${escapeHtml(matchLabel(tm))}</option>`
+        )).join('');
+
+        const subOptions = [
+            `<option value="">Cả lượt đấu (Team Match)</option>`,
+            ...subMatchesForTm.map((sm) => {
+                const divLbl = resolveSubMatchDivisionLabel(sm, config);
+                return `<option value="${escapeHtml(sm.id)}" ${sm.id === liveCtrl.subMatchId ? 'selected' : ''}>${escapeHtml(divLbl)} (${escapeHtml(sm.status)})</option>`;
+            })
+        ].join('');
+
+        return `
+            <div class="live-controller-shell card card-pad">
+                <div class="live-ctrl-header">
+                    <div>
+                        <div class="live-ctrl-eyebrow">MOBILE CAMERA CONTROLLER · COURT ${escapeHtml(selectedCourt)}</div>
+                        <h2 style="margin:2px 0 0;font-size:18px;">${escapeHtml(matchLabel(selectedTm))}</h2>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="close-live-controller">&larr; Danh sách sân</button>
+                </div>
+
+                <div class="live-ctrl-selectors">
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label">Sân phát sóng</label>
+                        <select class="form-select" data-action="live-select-court" ${isStreaming ? 'disabled' : ''}>${courtOptions}</select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label">Chọn trận đấu</label>
+                        <select class="form-select" data-action="live-select-match" ${isStreaming ? 'disabled' : ''}>${matchOptions}</select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label">Trận cặp (tùy chọn)</label>
+                        <select class="form-select" data-action="live-select-submatch" ${isStreaming ? 'disabled' : ''}>${subOptions}</select>
+                    </div>
+                </div>
+
+                <div class="live-preview-stage">
+                    <video id="live-camera-preview" class="live-camera-preview" autoplay playsinline muted></video>
+                    <div class="live-preview-badges">
+                        ${isStreaming ? '<span class="tag tag-status-live"><span class="pulse-dot"></span>ĐANG LIVE</span>' : '<span class="tag tag-round">CHẾ ĐỘ CHỜ</span>'}
+                        ${activeRec ? statusBadge(activeRec.status) : ''}
+                    </div>
+                    ${!liveCtrl.hasPreview ? `
+                        <div class="live-preview-overlay">
+                            <button type="button" class="btn btn-primary live-big-btn" data-action="live-start-camera">📷 Bật Camera Preview</button>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <div class="live-ctrl-actions">
+                    <button type="button" class="btn btn-secondary live-action-btn" data-action="live-switch-camera">🔄 Đổi Camera (${liveCtrl.facingMode === 'user' ? 'Trước' : 'Sau'})</button>
+                    <button type="button" class="btn btn-secondary live-action-btn" data-action="live-toggle-mic">${liveCtrl.micEnabled === false ? '🔇 Mic: Tắt' : '🎙️ Mic: Bật'}</button>
+                    <a href="#tv/court/${escapeHtml(selectedCourt)}" target="_blank" rel="noopener" class="btn btn-secondary live-action-btn">📺 Xem TV Sân ${escapeHtml(selectedCourt)}</a>
+                    <button type="button" class="btn btn-secondary live-action-btn" data-action="admin-subtab" data-subtab="scores">📝 Mở Bảng Nhập Điểm</button>
+                </div>
+
+                <div class="live-ctrl-primary-cta">
+                    ${!isStreaming ? `
+                        <button type="button" class="btn btn-primary live-go-btn" data-action="live-go-live" data-court-id="${escapeHtml(selectedCourt)}" data-match-id="${escapeHtml(selectedTm?.id || '')}" data-sub-id="${escapeHtml(liveCtrl.subMatchId || '')}" ${!selectedTm || liveCtrl.busy ? 'disabled' : ''}>
+                            ${liveCtrl.busy ? 'Đang khởi tạo...' : '● BẮT ĐẦU LIVESTREAM & GHI HÌNH'}
+                        </button>
+                    ` : `
+                        <button type="button" class="btn btn-danger live-go-btn" data-action="live-stop-live" data-stream-id="${escapeHtml(activeStream?.id || '')}" ${liveCtrl.busy ? 'disabled' : ''}>
+                            ${liveCtrl.busy ? 'Đang dừng...' : '■ KẾT THÚC LIVESTREAM & LƯU VIDEO'}
+                        </button>
+                    `}
+                </div>
+            </div>
+        `;
+    }
+
+    const courtCardsHtml = courts.map((court) => {
+        const cid = normalizeCourtId(court.court_number || court.id);
+        const activeStream = streams.find(
+            (s) => normalizeCourtId(s.court_id) === cid && ['created', 'connecting', 'live', 'interrupted', 'ending'].includes(s.status)
+        );
+        const assignedTm = activeStream
+            ? (state.teamMatches || []).find((m) => m.id === activeStream.team_match_id)
+            : (state.teamMatches || []).find((m) => normalizeCourtId(m.court) === cid && m.status === 'live')
+                || (state.teamMatches || []).find((m) => normalizeCourtId(m.court) === cid && m.status !== 'completed');
+
+        const activeRec = activeStream
+            ? recordings.find((r) => r.stream_id === activeStream.id)
+            : null;
+
+        return `
+            <div class="card card-pad live-court-card">
+                <div class="live-court-card-head">
+                    <div>
+                        <div class="live-ctrl-eyebrow">${escapeHtml(court.name || `Court ${cid}`)}</div>
+                        <h3 style="margin:2px 0 0;font-size:16px;">${escapeHtml(matchLabel(assignedTm))}</h3>
+                    </div>
+                    ${activeStream ? statusBadge(activeStream.status) : '<span class="tag tag-round">Chờ phát</span>'}
+                </div>
+
+                <div class="live-court-meta">
+                    <div><strong>Thiết bị phát:</strong> ${escapeHtml(activeStream?.publisher_id || 'Chưa kết nối')}</div>
+                    <div><strong>Recording:</strong> ${activeRec ? statusBadge(activeRec.status) : '<span class="section-sub">Chưa ghi</span>'}</div>
+                    <div><strong>URL TV cố định:</strong> <code>#tv/court/${escapeHtml(cid)}</code></div>
+                </div>
+
+                <div class="live-court-card-actions">
+                    <button type="button" class="btn btn-primary btn-sm" data-action="open-live-controller" data-court-id="${escapeHtml(cid)}" data-match-id="${escapeHtml(assignedTm?.id || '')}">📷 Mở Camera Live</button>
+                    <a href="#tv/court/${escapeHtml(cid)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">📺 Mở TV Sân ${escapeHtml(cid)}</a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="admin-subtab" data-subtab="scores">📝 Nhập Điểm</button>
+                    ${activeStream ? `<button type="button" class="btn btn-danger btn-sm" data-action="live-stop-live" data-stream-id="${escapeHtml(activeStream.id)}">■ Kết thúc Live</button>` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const recentRecordingsHtml = recordings.slice(0, 10).map((rec) => {
+        const tm = (state.teamMatches || []).find((m) => m.id === rec.team_match_id);
+        return `
+            <div class="live-rec-row">
+                <div>
+                    <strong>${escapeHtml(matchLabel(tm))}</strong>
+                    <div class="section-sub">${escapeHtml(rec.file_path || rec.id)}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    ${statusBadge(rec.status)}
+                    ${rec.status === 'ready' && rec.playback_url ? `<button type="button" class="btn btn-secondary btn-sm" data-action="view-match-detail" data-match-id="${escapeHtml(rec.team_match_id)}">▶ Xem lại</button>` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    return `
+        <div class="live-management-shell">
+            ${state.liveTablesMissing ? `
+                <div class="card card-pad" style="border-color:var(--amber);margin-bottom:14px;">
+                    <strong>Lưu ý cấu hình Supabase:</strong> Bảng <code>courts</code> / <code>match_streams</code> / <code>match_recordings</code> chưa được tạo. Hãy chạy file <code>supabase/live_streaming_migration.sql</code> trong Supabase SQL Editor và deploy Edge Functions để phát LiveKit thật.
+                </div>
+            ` : ''}
+
+            <div class="card card-pad" style="margin-bottom:14px;">
+                <h2 style="margin:0 0 6px;font-size:18px;">Quản lý Livestream &amp; Ghi hình (4 máy Admin: 2 Camera + 2 Nhập điểm)</h2>
+                <p class="section-sub" style="margin:0;">
+                    Trên 2 điện thoại quay phim: bấm <strong>Mở Camera Live</strong> ở đúng sân → chọn trận → bấm <strong>Bắt đầu Livestream</strong>.
+                    Trên 2 máy trọng tài nhập điểm: vào tab <strong>Cập Nhật Tỉ Số</strong> để bấm điểm độc lập, TV của từng sân sẽ tự đồng bộ realtime.
+                </p>
+            </div>
+
+            <div class="live-courts-grid">
+                ${courtCardsHtml}
+            </div>
+
+            <div class="card card-pad" style="margin-top:16px;">
+                <h3 style="margin:0 0 10px;font-size:15px;">Lịch sử Recording gần đây</h3>
+                ${recentRecordingsHtml || '<div class="section-sub">Chưa có video recording nào.</div>'}
+            </div>
+        </div>
+    `;
+}
+
 export function renderAdminTab(state, adminState, storeMode) {
     if (state.isUninitialized) {
         return `
@@ -1488,6 +1716,7 @@ export function renderAdminTab(state, adminState, storeMode) {
 
     let bodyHtml = '';
     if (subtab === 'scores') bodyHtml = renderScoreOperatorSubtab(state, adminState);
+    else if (subtab === 'live') bodyHtml = renderLiveManagementSubtab(state, adminState);
     else if (subtab === 'registrations') bodyHtml = renderRegistrationsSubtab(state, adminState, storeMode);
     else if (subtab === 'teams') bodyHtml = renderTeamsEditorSubtab(state, adminState);
     else if (subtab === 'schedule') bodyHtml = renderScheduleEditorSubtab(state, adminState);
@@ -1498,6 +1727,7 @@ export function renderAdminTab(state, adminState, storeMode) {
             <div class="admin-subnav">
                 <div class="admin-subtabs" role="tablist">
                     <button type="button" class="admin-subtab ${subtab === 'scores' ? 'active' : ''}" data-action="admin-subtab" data-subtab="scores">Cập Nhật Tỉ Số</button>
+                    <button type="button" class="admin-subtab ${subtab === 'live' ? 'active' : ''}" data-action="admin-subtab" data-subtab="live">Livestream &amp; Camera</button>
                     <button type="button" class="admin-subtab ${subtab === 'registrations' ? 'active' : ''}" data-action="admin-subtab" data-subtab="registrations">Đăng Ký${regCount > 0 ? ` (${regCount})` : ''}</button>
                     <button type="button" class="admin-subtab ${subtab === 'teams' ? 'active' : ''}" data-action="admin-subtab" data-subtab="teams">Thiết Lập Đội</button>
                     <button type="button" class="admin-subtab ${subtab === 'schedule' ? 'active' : ''}" data-action="admin-subtab" data-subtab="schedule">Lịch Thi Đấu</button>
