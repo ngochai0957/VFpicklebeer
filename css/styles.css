@@ -8343,9 +8343,13 @@ body.tv-mode .main-container {
 .tv-live-video {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     background: #000;
     display: block;
+}
+
+.tv-live-video.is-contain {
+    object-fit: contain;
 }
 
 .tv-video-placeholder {
@@ -8419,10 +8423,6 @@ body.tv-mode .main-container {
     border-radius: 8px;
     margin-top: 8px;
     background: #000;
-}
-
-.tv-live-video.is-cover {
-    object-fit: cover;
 }
 
 .tv-court-shell:fullscreen {
@@ -8602,16 +8602,4 @@ body.tv-mode .main-container {
     cursor: pointer;
 }
 
-/* Rotate overlay automatically into landscape when mobile device is still held portrait */
-@media (max-width: 900px) and (orientation: portrait) {
-    .live-camera-overlay {
-        width: 100vh;
-        height: 100vw;
-        transform: rotate(90deg);
-        transform-origin: top left;
-        left: 100vw;
-        top: 0;
-        right: auto;
-        bottom: auto;
-    }
-}
+/* Keep natural device orientation so camera video is never rotated sideways */

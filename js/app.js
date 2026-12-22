@@ -1364,8 +1364,8 @@ async function handleAction(action, el, event) {
     if (action === 'tv-toggle-fit') {
         const videoEl = document.getElementById('tv-live-video');
         if (videoEl) {
-            const isCover = videoEl.classList.toggle('is-cover');
-            el.textContent = isCover ? '⤢ Vừa khung' : '⤢ Lấp đầy';
+            const isContain = videoEl.classList.toggle('is-contain');
+            el.textContent = isContain ? '⤢ Lấp đầy' : '⤢ Vừa khung';
         }
         return;
     }
