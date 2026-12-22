@@ -1120,9 +1120,23 @@ function clearSubMatchQueueState(sm) {
     sm.format_override = Object.keys(nextOverride).length > 0 ? nextOverride : null;
 }
 
+const MAX_LIVE_SUBMATCHES = 4;
+
+function canActivateLiveSubMatch(subId) {
+    const liveCount = (appState.data?.subMatches || []).filter(
+        (s) => s.status === 'live' && s.id !== subId
+    ).length;
+    if (liveCount >= MAX_LIVE_SUBMATCHES) {
+        showToast(`Tối đa chỉ được ${MAX_LIVE_SUBMATCHES} sân đang đấu (LIVE) cùng lúc! Hãy kết thúc một trận đang đấu trước.`, true);
+        return false;
+    }
+    return true;
+}
+
 async function applySubMatchQueueStatus(subId, nextStatus) {
     const sm = appState.data?.subMatches.find((x) => x.id === subId);
     if (!sm) return;
+    if (nextStatus === 'live' && !canActivateLiveSubMatch(subId)) return;
 
     const nextOverride = (sm.format_override && typeof sm.format_override === 'object')
         ? { ...sm.format_override }
@@ -1531,6 +1545,9 @@ async function handleAction(action, el, event) {
         const ctrl = appState.adminState.liveController;
         const tm = (appState.data?.teamMatches || []).find((m) => m.id === el.dataset.matchId);
         const sm = (appState.data?.subMatches || []).find((s) => s.id === el.dataset.subId);
+        if (sm && sm.status !== 'live' && sm.status !== 'completed' && !canActivateLiveSubMatch(sm.id)) {
+            return;
+        }
         const detectedCourt = normalizeCourtCode(sm?.format_override?.court || tm?.court || ctrl.courtId || '01') || '01';
         ctrl.open = true;
         ctrl.courtId = detectedCourt;

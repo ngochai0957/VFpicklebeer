@@ -350,7 +350,15 @@ function renderScoreOperatorSubtab(state, adminState) {
         }
         return html;
     };
-    const subCardsHtml = evalTm.subMatches.map((sm, idx) => {
+    const statusPriority = { live: 0, ready: 1, upcoming: 2, completed: 3 };
+    const orderedAdminSubs = [...evalTm.subMatches].sort((a, b) => {
+        const stA = a.eval?.effectiveStatus || a.status || 'upcoming';
+        const stB = b.eval?.effectiveStatus || b.status || 'upcoming';
+        const diff = (statusPriority[stA] ?? 2) - (statusPriority[stB] ?? 2);
+        if (diff !== 0) return diff;
+        return 0;
+    });
+    const subCardsHtml = orderedAdminSubs.map((sm, idx) => {
         const subLvl = Number(sm.level_index) || 1;
         const isTrainingSub = isTraining || sm?.format_override?.matchMode === 'training';
         const basePairA = !isTrainingSub
@@ -581,6 +589,12 @@ function renderScoreOperatorSubtab(state, adminState) {
                 <div class="scorer-sub-toprow">
                     <div class="scorer-sub-idgroup">
                         <span class="scorer-num-badge ${hasCustomOrder ? 'is-custom' : ''}">${isTrainingSub ? 'Đấu tập' : `Trận ${idx + 1}`}</span>
+                        ${!isTrainingSub && orderedAdminSubs.length > 1 ? `
+                            <span style="display:inline-flex;gap:3px;margin-left:4px;">
+                                <button type="button" class="smallbtn" style="padding:2px 6px;font-size:11px;" data-action="move-sub-order" data-sub-id="${escapeHtml(sm.id)}" data-dir="up" title="Đẩy lên trước" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                                <button type="button" class="smallbtn" style="padding:2px 6px;font-size:11px;" data-action="move-sub-order" data-sub-id="${escapeHtml(sm.id)}" data-dir="down" title="Đẩy xuống sau" ${idx === orderedAdminSubs.length - 1 ? 'disabled' : ''}>↓</button>
+                            </span>
+                        ` : ''}
                     </div>
                     <button
                         type="button"

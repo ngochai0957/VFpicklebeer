@@ -28,6 +28,14 @@ INSERT INTO public.courts (id, tournament_id, court_number, name, sort_order, is
 SELECT '02', id, '02', 'Court 02', 2, true FROM public.tournaments WHERE id = 'main'
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO public.courts (id, tournament_id, court_number, name, sort_order, is_active)
+SELECT '03', id, '03', 'Court 03', 3, true FROM public.tournaments WHERE id = 'main'
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.courts (id, tournament_id, court_number, name, sort_order, is_active)
+SELECT '04', id, '04', 'Court 04', 4, true FROM public.tournaments WHERE id = 'main'
+ON CONFLICT (id) DO NOTHING;
+
 -- 2. MatchStreams (one isolated LiveKit room per live session)
 CREATE TABLE IF NOT EXISTS public.match_streams (
     id TEXT PRIMARY KEY,
