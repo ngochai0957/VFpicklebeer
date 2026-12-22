@@ -86,6 +86,7 @@ export class LivePublisherController {
                 facingMode: { ideal: this.facingMode },
                 width: { ideal: opts.width || 1280 },
                 height: { ideal: opts.height || 720 },
+                aspectRatio: { ideal: 16 / 9 },
                 frameRate: { ideal: opts.frameRate || 30, max: 30 }
             },
             audio: {

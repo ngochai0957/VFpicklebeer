@@ -8420,3 +8420,13 @@ body.tv-mode .main-container {
     margin-top: 8px;
     background: #000;
 }
+
+.tv-live-video.is-cover {
+    object-fit: cover;
+}
+
+.tv-court-shell:fullscreen {
+    background: var(--paper);
+    padding: 16px;
+    overflow: auto;
+}

@@ -207,6 +207,9 @@ const liveTvViewer = new LiveTvViewerController({
     onStateChange: (info) => {
         const statusEl = document.getElementById('tv-video-conn-status');
         const placeholderEl = document.getElementById('tv-video-placeholder');
+        const pillEl = document.getElementById('tv-live-pill');
+        const tvShell = document.querySelector('.tv-court-shell');
+        const courtCode = tvShell?.dataset?.tvCourt || '';
         if (statusEl) {
             const labels = {
                 idle: 'Chưa có camera phát',
@@ -216,6 +219,15 @@ const liveTvViewer = new LiveTvViewerController({
                 live: 'Đang phát trực tiếp (WebRTC)'
             };
             statusEl.textContent = labels[info.state] || info.state;
+        }
+        if (pillEl && courtCode) {
+            if (info.state === 'live') {
+                pillEl.className = 'tag tag-status-live';
+                pillEl.innerHTML = `<span class="pulse-dot"></span>LIVE · COURT ${courtCode}`;
+            } else if (info.state === 'idle' || info.state === 'waiting') {
+                pillEl.className = 'tag tag-round';
+                pillEl.textContent = `CHỜ PHÁT · COURT ${courtCode}`;
+            }
         }
         if (placeholderEl) {
             placeholderEl.classList.toggle('hidden', info.state === 'live');
@@ -1328,6 +1340,26 @@ async function handleAction(action, el, event) {
             videoEl.muted = false;
             await videoEl.play().catch(() => {});
             el.textContent = '🔊 Đã bật tiếng';
+        }
+        return;
+    }
+
+    if (action === 'tv-toggle-fit') {
+        const videoEl = document.getElementById('tv-live-video');
+        if (videoEl) {
+            const isCover = videoEl.classList.toggle('is-cover');
+            el.textContent = isCover ? '⤢ Vừa khung' : '⤢ Lấp đầy';
+        }
+        return;
+    }
+
+    if (action === 'tv-fullscreen') {
+        const stageEl = document.querySelector('.tv-court-shell') || document.querySelector('.tv-video-stage');
+        if (!stageEl) return;
+        if (document.fullscreenElement) {
+            await document.exitFullscreen().catch(() => {});
+        } else {
+            await stageEl.requestFullscreen?.().catch(() => {});
         }
         return;
     }
