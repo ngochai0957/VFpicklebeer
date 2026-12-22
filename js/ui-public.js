@@ -1468,18 +1468,150 @@ export function renderRulesTab(state) {
     `;
 }
 
-export function renderTvModeView(state) {
+export function normalizeCourtCode(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const m = raw.match(/(\d+)/);
+    if (!m) return raw.toLowerCase();
+    const num = Number(m[1]);
+    return num < 10 ? `0${num}` : String(num);
+}
+
+function renderMatchRecordingsSection(recordings = [], isAdmin = false) {
+    const visible = (recordings || []).filter((r) => r.status === 'ready' || isAdmin || r.status === 'recording' || r.status === 'processing');
+    if (visible.length === 0) return '';
+
+    const itemsHtml = visible.map((rec) => {
+        const statusMap = {
+            ready: { label: 'Sẵn sàng xem lại', cls: 'tag-status-completed' },
+            recording: { label: '● Đang ghi hình', cls: 'tag-status-live' },
+            processing: { label: '⏳ Đang xử lý video...', cls: 'tag-round' },
+            pending: { label: 'Đang chờ ghi', cls: 'tag-round' },
+            failed: { label: 'Lỗi ghi hình', cls: 'tag-status-live' }
+        };
+        const st = statusMap[rec.status] || { label: rec.status, cls: 'tag-round' };
+        const durationTxt = rec.duration_seconds
+            ? `${Math.floor(rec.duration_seconds / 60)}:${String(rec.duration_seconds % 60).padStart(2, '0')}`
+            : '';
+
+        return `
+            <div class="recording-replay-card">
+                <div class="recording-replay-head">
+                    <span class="tag ${st.cls}">${escapeHtml(st.label)}</span>
+                    ${durationTxt ? `<span class="section-sub tabular">Thời lượng: ${escapeHtml(durationTxt)}</span>` : ''}
+                </div>
+                ${rec.status === 'ready' && rec.playback_url
+                    ? `<video class="recording-replay-video" controls playsinline preload="metadata" src="${escapeHtml(rec.playback_url)}"></video>`
+                    : (rec.status === 'failed' && isAdmin && rec.error_message
+                        ? `<div class="section-sub" style="color:var(--crimson);margin-top:6px;">${escapeHtml(rec.error_message)}</div>`
+                        : '')}
+            </div>
+        `;
+    }).join('');
+
+    return `
+        <div class="match-recordings-section">
+            <div class="history-section-label">Video Trận Đấu (Replay)</div>
+            <div class="recording-replay-list">${itemsHtml}</div>
+        </div>
+    `;
+}
+
+export function renderTvCourtScoreboardHtml(tvCourtId, state) {
     const config = normalizeConfig(state.tournament?.config);
     const teamsMap = new Map((state.teams || []).map((t) => [t.id, t]));
     const pairsMap = new Map((state.teamPairs || []).map((p) => [p.id, p]));
     const context = { teamsMap, pairsMap, subMatches: state.subMatches || [], config };
+    const normCourt = normalizeCourtCode(tvCourtId);
+
+    const activeStream = (state.matchStreams || []).find(
+        (s) => normalizeCourtCode(s.court_id) === normCourt && ['live', 'connecting', 'interrupted', 'created'].includes(s.status)
+    );
+
+    let targetTm = activeStream
+        ? (state.teamMatches || []).find((m) => m.id === activeStream.team_match_id)
+        : null;
+
+    if (!targetTm) {
+        targetTm = (state.teamMatches || []).find((tm) => {
+            const ev = evaluateTeamMatch(tm, state.subMatches, config);
+            if (ev.effectiveStatus !== 'live') return false;
+            const matchCourts = getTeamMatchCourts(ev.subMatches, tm).map(normalizeCourtCode);
+            return matchCourts.includes(normCourt) || normalizeCourtCode(tm.court) === normCourt;
+        }) || null;
+    }
+
+    if (!targetTm) {
+        return `
+            <div class="card card-pad tv-empty-card">
+                <div class="tv-empty-title">Court ${escapeHtml(normCourt)} — Chưa có trận đang LIVE</div>
+                <p class="section-sub" style="margin:6px 0 0;">Màn hình sẽ tự động hiển thị video và tỷ số ngay khi trọng tài bấm LIVE trên sân này.</p>
+            </div>
+        `;
+    }
+
+    return renderTeamMatchCard(targetTm, context, false, { liveOnly: true });
+}
+
+export function renderTvModeView(state, options = {}) {
+    const config = normalizeConfig(state.tournament?.config);
+    const teamsMap = new Map((state.teams || []).map((t) => [t.id, t]));
+    const pairsMap = new Map((state.teamPairs || []).map((p) => [p.id, p]));
+    const context = { teamsMap, pairsMap, subMatches: state.subMatches || [], config };
+    const refreshIcon = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+
+    if (options.tvCourtId) {
+        const normCourt = normalizeCourtCode(options.tvCourtId);
+        const activeStream = (state.matchStreams || []).find(
+            (s) => normalizeCourtCode(s.court_id) === normCourt && ['live', 'connecting', 'interrupted', 'created'].includes(s.status)
+        );
+        const isLiveStream = activeStream && activeStream.status === 'live';
+
+        return `
+            <section class="tv-shell tv-court-shell" data-tv-court="${escapeHtml(normCourt)}" data-stream-id="${escapeHtml(activeStream?.id || '')}">
+                <div class="tv-topbar">
+                    <div class="tv-topbar-info">
+                        <div class="tv-topbar-meta">
+                            <span class="tag ${isLiveStream ? 'tag-status-live' : 'tag-round'}">
+                                ${isLiveStream ? '<span class="pulse-dot"></span>LIVE' : 'CHỜ PHÁT'} · COURT ${escapeHtml(normCourt)}
+                            </span>
+                            <span id="tv-video-conn-status" class="tv-live-count">${isLiveStream ? 'Đang kết nối video...' : 'Chưa có camera phát'}</span>
+                        </div>
+                        <h1 class="tv-title">${escapeHtml(state.tournament.name)} — Sân ${escapeHtml(normCourt)}</h1>
+                    </div>
+                    <div class="tv-topbar-actions">
+                        <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
+                        <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới" aria-label="Làm mới">${refreshIcon}</button>
+                        <button type="button" class="smallbtn" data-action="toggle-tv-mode">Thoát TV</button>
+                    </div>
+                </div>
+
+                <div class="tv-court-layout">
+                    <div class="tv-video-stage">
+                        <video id="tv-live-video" class="tv-live-video" autoplay playsinline muted></video>
+                        <div id="tv-video-placeholder" class="tv-video-placeholder ${isLiveStream ? 'hidden' : ''}">
+                            <div class="tv-placeholder-badge">COURT ${escapeHtml(normCourt)}</div>
+                            <div class="tv-placeholder-title">${isLiveStream ? 'Đang kết nối luồng camera...' : 'Đang chờ tín hiệu Camera từ sân'}</div>
+                            <div class="section-sub">TV tự động kết nối ngay khi máy quay bấm Bắt đầu Live</div>
+                        </div>
+                    </div>
+                    <div id="tv-court-scoreboard" class="tv-court-scoreboard">
+                        ${renderTvCourtScoreboardHtml(normCourt, state)}
+                    </div>
+                </div>
+            </section>
+        `;
+    }
 
     const liveMatches = (state.teamMatches || []).filter((tm) => {
         const ev = evaluateTeamMatch(tm, state.subMatches, config);
         return ev.effectiveStatus === 'live';
     });
 
-    const refreshIcon = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+    const courtsHtml = (state.courts || []).map((c) => {
+        const code = normalizeCourtCode(c.court_number || c.id);
+        return `<a href="#tv/court/${escapeHtml(code)}" class="smallbtn">📺 TV Sân ${escapeHtml(code)}</a>`;
+    }).join('');
 
     const liveCardsHtml = liveMatches.length > 0
         ? `<div class="tv-live-grid">${liveMatches.map((tm) => renderTeamMatchCard(tm, context, false, { liveOnly: true })).join('')}</div>`
@@ -1502,6 +1634,7 @@ export function renderTvModeView(state) {
                     <h1 class="tv-title">${escapeHtml(state.tournament.name)}</h1>
                 </div>
                 <div class="tv-topbar-actions">
+                    ${courtsHtml}
                     <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới tỉ số" aria-label="Làm mới tỉ số">${refreshIcon}</button>
                     <button type="button" class="smallbtn" data-action="toggle-tv-mode">Thoát TV Mode</button>
                 </div>
@@ -1536,6 +1669,8 @@ export function renderTeamMatchDetailModal(matchId, state, isAdmin = false) {
     ].filter(Boolean).join(' · ');
 
     const fullCardHtml = renderTeamMatchCard(tm, context, isAdmin, { compactSummary: false });
+    const tmRecordings = (state?.matchRecordings || []).filter((r) => r.team_match_id === tm.id);
+    const recordingsHtml = renderMatchRecordingsSection(tmRecordings, isAdmin);
 
     return `
         <div class="modal-backdrop" data-action="close-modal">
@@ -1548,6 +1683,7 @@ export function renderTeamMatchDetailModal(matchId, state, isAdmin = false) {
                     <button type="button" class="modal-close" data-action="close-modal" aria-label="Đóng">✕</button>
                 </div>
                 <div class="modal-body match-detail-modal-body">
+                    ${recordingsHtml}
                     ${fullCardHtml}
                 </div>
             </div>
@@ -1898,6 +2034,11 @@ export function renderSubMatchHistoryModal(subId, state, options = {}) {
         ? `<button type="button" class="history-back-btn" data-action="view-match-detail" data-match-id="${escapeHtml(options.returnToMatchId)}">&larr; Quay lại trận đấu</button>`
         : '';
 
+    const subRecordings = (state?.matchRecordings || []).filter(
+        (r) => r.sub_match_id === sm.id || (!r.sub_match_id && r.team_match_id === sm.team_match_id)
+    );
+    const subRecordingsHtml = renderMatchRecordingsSection(subRecordings, Boolean(options.isAdmin));
+
     return `
         <div class="modal-backdrop" data-action="close-modal">
             <div class="modal-card wide history-modal-card">
@@ -1954,6 +2095,7 @@ export function renderSubMatchHistoryModal(subId, state, options = {}) {
                         </div>
                     ` : ''}
 
+                    ${subRecordingsHtml}
                     <div class="history-feed-section">
                         <div class="history-feed-head">
                             <span class="history-section-label">Nhật ký từng pha bóng</span>
