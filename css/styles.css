@@ -8343,9 +8343,13 @@ body.tv-mode .main-container {
 .tv-live-video {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     background: #000;
     display: block;
+}
+
+.tv-live-video.is-contain {
+    object-fit: contain;
 }
 
 .tv-video-placeholder {
@@ -8421,10 +8425,6 @@ body.tv-mode .main-container {
     background: #000;
 }
 
-.tv-live-video.is-cover {
-    object-fit: cover;
-}
-
 .tv-court-shell:fullscreen {
     background: var(--paper);
     padding: 16px;
@@ -8465,52 +8465,74 @@ body.tv-mode .main-container {
 
 .ppa-scorebug {
     pointer-events: auto;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: stretch;
     min-width: 240px;
     max-width: 340px;
-    background: rgba(12, 14, 18, 0.88);
-    backdrop-filter: blur(8px);
     color: #fff;
-    border-radius: 8px;
+    filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
+}
+
+.ppa-banner-top {
+    align-self: flex-start;
+    background: rgba(255, 255, 255, 0.94);
+    color: #09090b;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 2px 10px;
+    border-radius: 4px 4px 0 0;
+}
+
+.ppa-main-box {
+    display: flex;
+    align-items: stretch;
+    background: rgba(12, 14, 18, 0.94);
+    border-radius: 0 6px 6px 0;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-.ppa-scorebug-head {
+.ppa-logo-col {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 4px 10px;
-    background: rgba(255, 255, 255, 0.08);
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    justify-content: center;
+    padding: 0 10px;
+    background: #09090b;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.ppa-status {
-    color: #a1a1aa;
+.ppa-logo-text {
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    color: #fff;
 }
 
-.ppa-status.is-live {
-    color: #f87171;
-}
-
-.ppa-set-label {
-    color: #d4d4d8;
+.ppa-rows-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
 }
 
 .ppa-scorebug-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    gap: 7px;
+    padding: 3px 0 3px 8px;
+    min-height: 24px;
+}
+
+.ppa-scorebug-row + .ppa-scorebug-row {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .ppa-team-bar {
-    width: 4px;
-    height: 18px;
+    width: 3px;
+    height: 14px;
     border-radius: 2px;
     flex-shrink: 0;
 }
@@ -8518,29 +8540,54 @@ body.tv-mode .main-container {
 .ppa-player-names {
     flex: 1;
     min-width: 0;
-    font-size: 13px;
-    font-weight: 700;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.ppa-sets-won {
-    font-size: 12px;
-    font-weight: 700;
-    color: #a1a1aa;
-    padding: 0 4px;
+    padding-right: 8px;
 }
 
 .ppa-pts {
     min-width: 28px;
-    text-align: center;
-    font-size: 15px;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 900;
+    color: #fff;
+    padding: 0 6px;
+}
+
+.ppa-sets-col {
+    min-width: 26px;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 900;
+    background: #166534;
+    color: #fff;
+    padding: 0 6px;
+}
+
+.ppa-banner-bottom {
+    align-self: flex-start;
+    background: rgba(255, 255, 255, 0.92);
+    color: #18181b;
+    font-size: 9px;
     font-weight: 800;
-    background: #fff;
-    color: #09090b;
-    padding: 2px 6px;
-    border-radius: 4px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 10px;
+    border-radius: 0 0 4px 4px;
+}
+
+.ppa-banner-bottom.is-live {
+    color: #dc2626;
 }
 
 .live-hud-bottom {
@@ -8602,16 +8649,4 @@ body.tv-mode .main-container {
     cursor: pointer;
 }
 
-/* Rotate overlay automatically into landscape when mobile device is still held portrait */
-@media (max-width: 900px) and (orientation: portrait) {
-    .live-camera-overlay {
-        width: 100vh;
-        height: 100vw;
-        transform: rotate(90deg);
-        transform-origin: top left;
-        left: 100vw;
-        top: 0;
-        right: auto;
-        bottom: auto;
-    }
-}
+/* Keep natural device orientation so camera video is never rotated sideways */

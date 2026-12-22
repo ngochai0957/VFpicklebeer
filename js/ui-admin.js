@@ -1735,24 +1735,31 @@ export function renderLiveHudScoreboardHtml(state, liveCtrl = {}) {
     );
     const isLive = liveCtrl.connectionState === 'live' || activeStream?.status === 'live';
 
+    const subInfo = [tm?.round_name, `SÂN ${courtId}`, isLive ? 'LIVE' : 'CHỜ'].filter(Boolean).join(' · ');
+
     return `
         <div class="ppa-scorebug">
-            <div class="ppa-scorebug-head">
-                <span class="ppa-status ${isLive ? 'is-live' : ''}">${isLive ? 'LIVE' : 'CHỜ'} · SÂN ${escapeHtml(courtId)}</span>
-                <span class="ppa-set-label">SET ${setIdx + 1}</span>
+            <div class="ppa-banner-top">VACIF PICKLE BEER 2026</div>
+            <div class="ppa-main-box">
+                <div class="ppa-logo-col" aria-label="VaciF">
+                    <span class="ppa-logo-text">VaciF</span>
+                </div>
+                <div class="ppa-rows-col">
+                    <div class="ppa-scorebug-row">
+                        <span class="ppa-team-bar" style="background:${escapeHtml(colorA)};"></span>
+                        <span class="ppa-player-names">${escapeHtml(nameA)}</span>
+                        <span class="ppa-pts tabular">${scoreA}</span>
+                        ${sets.length > 1 ? `<span class="ppa-sets-col tabular">${ev.winsA}</span>` : ''}
+                    </div>
+                    <div class="ppa-scorebug-row">
+                        <span class="ppa-team-bar" style="background:${escapeHtml(colorB)};"></span>
+                        <span class="ppa-player-names">${escapeHtml(nameB)}</span>
+                        <span class="ppa-pts tabular">${scoreB}</span>
+                        ${sets.length > 1 ? `<span class="ppa-sets-col tabular">${ev.winsB}</span>` : ''}
+                    </div>
+                </div>
             </div>
-            <div class="ppa-scorebug-row">
-                <span class="ppa-team-bar" style="background:${escapeHtml(colorA)};"></span>
-                <span class="ppa-player-names">${escapeHtml(nameA)}</span>
-                ${sets.length > 1 ? `<span class="ppa-sets-won tabular">${ev.winsA}</span>` : ''}
-                <span class="ppa-pts tabular">${scoreA}</span>
-            </div>
-            <div class="ppa-scorebug-row">
-                <span class="ppa-team-bar" style="background:${escapeHtml(colorB)};"></span>
-                <span class="ppa-player-names">${escapeHtml(nameB)}</span>
-                ${sets.length > 1 ? `<span class="ppa-sets-won tabular">${ev.winsB}</span>` : ''}
-                <span class="ppa-pts tabular">${scoreB}</span>
-            </div>
+            <div class="ppa-banner-bottom ${isLive ? 'is-live' : ''}">${escapeHtml(subInfo)}</div>
         </div>
     `;
 }

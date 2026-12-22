@@ -1580,7 +1580,7 @@ export function renderTvModeView(state, options = {}) {
                         <h1 class="tv-title">${escapeHtml(state.tournament.name)} — Sân ${escapeHtml(normCourt)}</h1>
                     </div>
                     <div class="tv-topbar-actions">
-                        <button type="button" class="smallbtn" data-action="tv-toggle-fit" title="Đổi kiểu vừa khung / lấp đầy khung">⤢ Khớp khung</button>
+                        <button type="button" class="smallbtn" data-action="tv-toggle-fit" title="Đổi kiểu lấp đầy / vừa khung">⤢ Vừa khung</button>
                         <button type="button" class="smallbtn" data-action="tv-fullscreen" title="Phóng to toàn màn hình TV">⛶ Toàn màn hình</button>
                         <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
                         <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới" aria-label="Làm mới">${refreshIcon}</button>
