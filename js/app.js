@@ -1482,7 +1482,7 @@ async function handleAction(action, el, event) {
         try {
             const videoEl = document.getElementById('live-camera-preview');
             await livePublisher.switchCamera(videoEl);
-            el.textContent = `🔄 Đổi Camera (${livePublisher.facingMode === 'user' ? 'Trước' : 'Sau'})`;
+            el.textContent = 'Đổi Cam';
         } catch (err) {
             showToast(err.message || 'Không thể đổi camera.', true);
         }
@@ -1491,7 +1491,7 @@ async function handleAction(action, el, event) {
 
     if (action === 'live-toggle-mic') {
         const enabled = await livePublisher.toggleMic();
-        el.textContent = enabled ? '🎙️ Mic: Bật' : '🔇 Mic: Tắt';
+        el.textContent = enabled ? 'Mic: Bật' : 'Mic: Tắt';
         return;
     }
 
@@ -1533,8 +1533,8 @@ async function handleAction(action, el, event) {
             const ctaWrap = document.querySelector('.live-hud-controls-right');
             if (ctaWrap) {
                 ctaWrap.innerHTML = `
-                    <button type="button" class="live-hud-stop-btn" data-action="live-stop-live" data-stream-id="${escapeHtml(stream.id)}">■ Kết thúc</button>
-                    <button type="button" class="live-hud-btn" data-action="close-live-controller">✕ Đóng</button>
+                    <button type="button" class="live-hud-stop-btn" data-action="live-stop-live" data-stream-id="${escapeHtml(stream.id)}">Kết thúc</button>
+                    <button type="button" class="live-hud-btn" data-action="close-live-controller">Đóng</button>
                 `;
             }
             if (!document.getElementById('live-camera-overlay')) {
@@ -1543,7 +1543,7 @@ async function handleAction(action, el, event) {
         } catch (err) {
             ctrl.busy = false;
             el.disabled = false;
-            el.textContent = '● Bắt đầu';
+            el.textContent = 'Bắt đầu';
             showToast(err.message || 'Không thể bắt đầu livestream.', true);
         }
         return;
@@ -1573,8 +1573,8 @@ async function handleAction(action, el, event) {
             const ctaWrap = document.querySelector('.live-hud-controls-right');
             if (ctaWrap) {
                 ctaWrap.innerHTML = `
-                    <button type="button" class="live-hud-start-btn" data-action="live-go-live" data-court-id="${escapeHtml(ctrl.courtId || '01')}" data-match-id="${escapeHtml(ctrl.teamMatchId || '')}" data-sub-id="${escapeHtml(ctrl.subMatchId || '')}">● Bắt đầu</button>
-                    <button type="button" class="live-hud-btn" data-action="close-live-controller">✕ Đóng</button>
+                    <button type="button" class="live-hud-start-btn" data-action="live-go-live" data-court-id="${escapeHtml(ctrl.courtId || '01')}" data-match-id="${escapeHtml(ctrl.teamMatchId || '')}" data-sub-id="${escapeHtml(ctrl.subMatchId || '')}">Bắt đầu</button>
+                    <button type="button" class="live-hud-btn" data-action="close-live-controller">Đóng</button>
                 `;
             }
             if (!document.getElementById('live-camera-overlay')) {
