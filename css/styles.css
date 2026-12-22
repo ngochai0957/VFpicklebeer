@@ -8650,3 +8650,10 @@ body.tv-mode .main-container {
 }
 
 /* Keep natural device orientation so camera video is never rotated sideways */
+
+.tv-topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+}

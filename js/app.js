@@ -241,8 +241,11 @@ const liveTvViewer = new LiveTvViewerController({
     }
 });
 
+let pendingTvStreamId = null;
+
 async function syncTvCourtVideoConnection() {
     if (!appState.tvMode || !appState.tvCourtId || !appState.data) {
+        pendingTvStreamId = null;
         if (liveTvViewer.currentStreamId) {
             await liveTvViewer.disconnect();
         }
@@ -254,16 +257,22 @@ async function syncTvCourtVideoConnection() {
     );
     const videoEl = document.getElementById('tv-live-video');
     if (!activeStream || !videoEl) {
+        pendingTvStreamId = null;
         if (liveTvViewer.currentStreamId) {
             await liveTvViewer.disconnect();
         }
         return;
     }
-    if (liveTvViewer.currentStreamId === activeStream.id && (liveTvViewer.state === 'live' || liveTvViewer.state === 'connecting')) {
+    if (
+        pendingTvStreamId === activeStream.id
+        || (liveTvViewer.currentStreamId === activeStream.id && (liveTvViewer.state === 'live' || liveTvViewer.state === 'connecting'))
+    ) {
         return;
     }
+    pendingTvStreamId = activeStream.id;
     try {
         const tokenData = await store.getViewerToken(activeStream.id, getOrCreateDeviceId());
+        if (pendingTvStreamId !== activeStream.id) return;
         await liveTvViewer.connectAndWatch({
             streamId: activeStream.id,
             url: tokenData.url,
@@ -271,6 +280,7 @@ async function syncTvCourtVideoConnection() {
             videoEl
         });
     } catch (err) {
+        if (pendingTvStreamId === activeStream.id) pendingTvStreamId = null;
         const statusEl = document.getElementById('tv-video-conn-status');
         if (statusEl) statusEl.textContent = err.message || 'Không thể kết nối luồng video';
     }
