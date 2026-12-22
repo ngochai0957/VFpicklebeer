@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
                 canSubscribe: false
             });
             return jsonResponse({
-                url: Deno.env.get('LIVEKIT_URL') ?? '',
+                url: (Deno.env.get('LIVEKIT_URL') ?? '').trim(),
                 token,
                 roomName: stream.room_name,
                 identity
@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
         });
 
         return jsonResponse({
-            url: Deno.env.get('LIVEKIT_URL') ?? '',
+            url: (Deno.env.get('LIVEKIT_URL') ?? '').trim(),
             token,
             roomName: stream.room_name,
             identity: viewerIdentity
