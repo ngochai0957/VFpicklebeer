@@ -1611,35 +1611,30 @@ async function handleAction(action, el, event) {
         if (!appState.isAdmin) return;
         const streamId = el.dataset.streamId;
         if (!streamId) return;
-        const ok = await showConfirmDialog({
-            title: 'Kết thúc Livestream & Lưu Video?',
-            message: 'Phiên livestream trên sân này sẽ dừng và hệ thống sẽ đóng gói lưu video để xem lại trong chi tiết trận đấu.',
-            confirmText: 'Kết thúc Live',
-            tone: 'danger'
-        });
-        if (!ok) return;
         const ctrl = appState.adminState.liveController;
         ctrl.busy = true;
+        el.disabled = true;
+        el.textContent = 'Đang lưu...';
         try {
-            await livePublisher.disconnect({ stopCamera: false });
+            try { screen.orientation?.unlock?.(); } catch {}
+            if (document.fullscreenElement) {
+                await document.exitFullscreen().catch(() => {});
+            }
+            await livePublisher.disconnect({ stopCamera: true });
             await store.stopLiveStream(streamId);
-            appState.data = await store.fetchState();
+            document.body.classList.remove('live-recording-fullscreen');
+            ctrl.open = false;
             ctrl.busy = false;
+            if (appState.modal?.type === 'live-camera') {
+                appState.modal = null;
+            }
+            appState.data = await store.fetchState();
             showToast('Đã kết thúc Livestream. Video đang được xử lý lưu lại!');
-            const hud = document.getElementById('live-hud-scoreboard');
-            if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
-            const ctaWrap = document.querySelector('.live-hud-controls-right');
-            if (ctaWrap) {
-                ctaWrap.innerHTML = `
-                    <button type="button" class="live-hud-start-btn" data-action="live-go-live" data-court-id="${escapeHtml(ctrl.courtId || '01')}" data-match-id="${escapeHtml(ctrl.teamMatchId || '')}" data-sub-id="${escapeHtml(ctrl.subMatchId || '')}">Bắt đầu</button>
-                    <button type="button" class="live-hud-btn" data-action="close-live-controller">Đóng</button>
-                `;
-            }
-            if (!document.getElementById('live-camera-overlay')) {
-                renderAll();
-            }
+            renderAll();
         } catch (err) {
             ctrl.busy = false;
+            el.disabled = false;
+            el.textContent = 'Kết thúc';
             showToast(err.message || 'Lỗi khi kết thúc livestream.', true);
         }
         return;

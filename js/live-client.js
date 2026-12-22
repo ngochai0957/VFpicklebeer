@@ -278,6 +278,9 @@ export class LiveTvViewerController {
         const attachTrack = (track) => {
             if (track.kind === Track.Kind.Video) {
                 if (!this.videoEl) return;
+                this.videoEl.muted = true;
+                this.videoEl.playsInline = true;
+                this.videoEl.autoplay = true;
                 track.attach(this.videoEl);
                 this.videoEl.play?.().catch(() => {});
                 this.state = 'live';
