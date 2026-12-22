@@ -455,6 +455,7 @@ function renderScoreOperatorSubtab(state, adminState) {
                         </div>
 
                         <div class="set-sticky-actions">
+                            <button type="button" class="btn btn-primary btn-sm" data-action="open-record-overlay" data-match-id="${escapeHtml(sm.team_match_id)}" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Mở giao diện camera ghi hình &amp; livestream">📷 Ghi hình</button>
                             <button type="button" class="btn btn-secondary btn-sm" data-action="reset-set-stats" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}" title="Đặt lại điểm Set này về 0">Đặt lại Set</button>
                             ${sets.length > 1
                     ? `<button type="button" class="btn btn-danger btn-sm" data-action="remove-set" data-sub-id="${escapeHtml(sm.id)}" data-set-idx="${setIdx}">Xóa Set</button>`
@@ -1700,6 +1701,116 @@ function renderLiveManagementSubtab(state, adminState) {
     `;
 }
 
+export function renderLiveHudScoreboardHtml(state, liveCtrl = {}) {
+    const config = normalizeConfig(state?.tournament?.config);
+    const teamsMap = new Map((state?.teams || []).map((t) => [t.id, t]));
+    const pairsMap = new Map((state?.teamPairs || []).map((p) => [p.id, p]));
+    const tm = (state?.teamMatches || []).find((m) => m.id === liveCtrl.teamMatchId);
+    const sm = (state?.subMatches || []).find((s) => s.id === liveCtrl.subMatchId);
+
+    const sides = tm ? resolveTeamMatchDisplaySides(tm, teamsMap, state?.subMatches) : { teamA: null, teamB: null };
+    const pairA = sm ? resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a') : null;
+    const pairB = sm ? resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b') : null;
+
+    const a1 = String(pairA?.player_1 || '').trim() || sides.teamA?.name || 'Team A';
+    const a2 = String(pairA?.player_2 || '').trim();
+    const b1 = String(pairB?.player_1 || '').trim() || sides.teamB?.name || 'Team B';
+    const b2 = String(pairB?.player_2 || '').trim();
+
+    const nameA = a2
+        ? (liveCtrl.swapPairA ? `${a2} / ${a1}` : `${a1} / ${a2}`)
+        : a1;
+    const nameB = b2
+        ? (liveCtrl.swapPairB ? `${b2} / ${b1}` : `${b1} / ${b2}`)
+        : b1;
+
+    const sets = Array.isArray(sm?.sets) && sm.sets.length > 0 ? sm.sets : [{ a: 0, b: 0 }];
+    const setIdx = Math.max(0, Math.min(sets.length - 1, Number(liveCtrl.setIdx) || 0));
+    const curSet = sets[setIdx] || { a: 0, b: 0 };
+    const scoreA = Number(curSet.a) || 0;
+    const scoreB = Number(curSet.b) || 0;
+
+    const left = liveCtrl.swapSides
+        ? { name: nameB, score: scoreB, color: sides.teamB?.color || '#E05328', swapAction: 'live-swap-pair-b' }
+        : { name: nameA, score: scoreA, color: sides.teamA?.color || '#2563EB', swapAction: 'live-swap-pair-a' };
+    const right = liveCtrl.swapSides
+        ? { name: nameA, score: scoreA, color: sides.teamA?.color || '#2563EB', swapAction: 'live-swap-pair-a' }
+        : { name: nameB, score: scoreB, color: sides.teamB?.color || '#E05328', swapAction: 'live-swap-pair-b' };
+
+    const courtId = normalizeCourtId(liveCtrl.courtId || sm?.format_override?.court || tm?.court || '01') || '01';
+    const activeStream = (state?.matchStreams || []).find(
+        (s) => normalizeCourtId(s.court_id) === courtId && ['live', 'connecting', 'interrupted'].includes(s.status)
+    );
+    const isLive = liveCtrl.connectionState === 'live' || activeStream?.status === 'live';
+
+    return `
+        <div class="live-hud-pill">
+            <span class="tag ${isLive ? 'tag-status-live' : 'tag-round'} live-hud-status">
+                ${isLive ? '<span class="pulse-dot"></span>ĐANG GHI' : `SÂN ${escapeHtml(courtId)} · CHỜ`}
+            </span>
+            <div class="live-hud-matchup">
+                <button type="button" class="live-hud-swap-btn" data-action="${left.swapAction}" title="Đổi thứ tự VĐV bên trái">⇄</button>
+                <span class="live-hud-names" style="border-bottom:2px solid ${escapeHtml(left.color)};">${escapeHtml(left.name)}</span>
+                <span class="live-hud-score tabular">${left.score} - ${right.score}</span>
+                <span class="live-hud-names" style="border-bottom:2px solid ${escapeHtml(right.color)};">${escapeHtml(right.name)}</span>
+                <button type="button" class="live-hud-swap-btn" data-action="${right.swapAction}" title="Đổi thứ tự VĐV bên phải">⇄</button>
+            </div>
+            <button type="button" class="live-hud-swap-sides" data-action="live-swap-sides" title="Đổi bên Trái ↔ Phải theo sân thực tế">⇄ Đổi sân</button>
+        </div>
+    `;
+}
+
+export function renderLiveCameraOverlay(state, adminState) {
+    const liveCtrl = adminState?.liveController || {};
+    const courts = Array.isArray(state?.courts) && state.courts.length > 0
+        ? state.courts
+        : [
+            { id: '01', court_number: '01', name: 'Court 01' },
+            { id: '02', court_number: '02', name: 'Court 02' }
+        ];
+    const courtId = normalizeCourtId(liveCtrl.courtId || '01') || '01';
+    const streams = Array.isArray(state?.matchStreams) ? state.matchStreams : [];
+    const activeStream = streams.find(
+        (s) => normalizeCourtId(s.court_id) === courtId && ['created', 'connecting', 'live', 'interrupted', 'ending'].includes(s.status)
+    );
+    const isStreaming = liveCtrl.connectionState === 'live' || activeStream?.status === 'live';
+
+    const courtOptions = courts.map((c) => {
+        const cid = normalizeCourtId(c.court_number || c.id);
+        return `<option value="${escapeHtml(cid)}" ${cid === courtId ? 'selected' : ''}>Sân ${escapeHtml(cid)}</option>`;
+    }).join('');
+
+    return `
+        <div id="live-camera-overlay" class="live-camera-overlay">
+            <video id="live-camera-preview" class="live-camera-fullscreen-video" autoplay playsinline muted></video>
+
+            <div id="live-hud-scoreboard" class="live-hud-top">
+                ${renderLiveHudScoreboardHtml(state, liveCtrl)}
+            </div>
+
+            <div class="live-hud-bottom">
+                <div class="live-hud-controls-left">
+                    <select class="live-hud-court-select" data-action="live-select-court" ${isStreaming ? 'disabled' : ''}>${courtOptions}</select>
+                    <button type="button" class="live-hud-btn" data-action="live-switch-camera">🔄 Đổi Cam</button>
+                    <button type="button" class="live-hud-btn" data-action="live-toggle-mic">${liveCtrl.micEnabled === false ? '🔇 Mic: Tắt' : '🎙️ Mic: Bật'}</button>
+                </div>
+                <div class="live-hud-controls-right">
+                    ${!isStreaming ? `
+                        <button type="button" class="live-hud-start-btn" data-action="live-go-live" data-court-id="${escapeHtml(courtId)}" data-match-id="${escapeHtml(liveCtrl.teamMatchId || '')}" data-sub-id="${escapeHtml(liveCtrl.subMatchId || '')}" ${liveCtrl.busy ? 'disabled' : ''}>
+                            ${liveCtrl.busy ? 'Đang kết nối...' : '● Bắt đầu'}
+                        </button>
+                    ` : `
+                        <button type="button" class="live-hud-stop-btn" data-action="live-stop-live" data-stream-id="${escapeHtml(activeStream?.id || '')}" ${liveCtrl.busy ? 'disabled' : ''}>
+                            ${liveCtrl.busy ? 'Đang dừng...' : '■ Kết thúc'}
+                        </button>
+                    `}
+                    <button type="button" class="live-hud-btn" data-action="close-live-controller">✕ Đóng</button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
 export function renderAdminTab(state, adminState, storeMode) {
     if (state.isUninitialized) {
         return `
@@ -1727,7 +1838,6 @@ export function renderAdminTab(state, adminState, storeMode) {
             <div class="admin-subnav">
                 <div class="admin-subtabs" role="tablist">
                     <button type="button" class="admin-subtab ${subtab === 'scores' ? 'active' : ''}" data-action="admin-subtab" data-subtab="scores">Cập Nhật Tỉ Số</button>
-                    <button type="button" class="admin-subtab ${subtab === 'live' ? 'active' : ''}" data-action="admin-subtab" data-subtab="live">Livestream &amp; Camera</button>
                     <button type="button" class="admin-subtab ${subtab === 'registrations' ? 'active' : ''}" data-action="admin-subtab" data-subtab="registrations">Đăng Ký${regCount > 0 ? ` (${regCount})` : ''}</button>
                     <button type="button" class="admin-subtab ${subtab === 'teams' ? 'active' : ''}" data-action="admin-subtab" data-subtab="teams">Thiết Lập Đội</button>
                     <button type="button" class="admin-subtab ${subtab === 'schedule' ? 'active' : ''}" data-action="admin-subtab" data-subtab="schedule">Lịch Thi Đấu</button>

@@ -8430,3 +8430,156 @@ body.tv-mode .main-container {
     padding: 16px;
     overflow: auto;
 }
+
+/* ============================================================================
+   Fullscreen Landscape Camera Overlay & Scoreboard HUD
+   ============================================================================ */
+.live-camera-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+}
+
+.live-camera-fullscreen-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 0;
+}
+
+.live-hud-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    padding: 12px 14px 0;
+    pointer-events: none;
+}
+
+.live-hud-pill {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+    background: rgba(9, 9, 11, 0.78);
+    backdrop-filter: blur(8px);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.live-hud-matchup {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.live-hud-names {
+    padding-bottom: 2px;
+    max-width: 180px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.live-hud-score {
+    font-size: 18px;
+    font-weight: 800;
+    background: #fff;
+    color: #09090b;
+    padding: 2px 10px;
+    border-radius: 999px;
+}
+
+.live-hud-swap-btn,
+.live-hud-swap-sides {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.live-hud-bottom {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0));
+}
+
+.live-hud-controls-left,
+.live-hud-controls-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.live-hud-court-select,
+.live-hud-btn {
+    background: rgba(24, 24, 27, 0.85);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.live-hud-start-btn {
+    background: #10b981;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.live-hud-stop-btn {
+    background: #ef4444;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+/* Rotate overlay automatically into landscape when mobile device is still held portrait */
+@media (max-width: 900px) and (orientation: portrait) {
+    .live-camera-overlay {
+        width: 100vh;
+        height: 100vw;
+        transform: rotate(90deg);
+        transform-origin: top left;
+        left: 100vw;
+        top: 0;
+        right: auto;
+        bottom: auto;
+    }
+}
