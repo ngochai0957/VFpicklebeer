@@ -1735,8 +1735,6 @@ export function renderLiveHudScoreboardHtml(state, liveCtrl = {}) {
     );
     const isLive = liveCtrl.connectionState === 'live' || activeStream?.status === 'live';
 
-    const subInfo = [tm?.round_name, `SÂN ${courtId}`, isLive ? 'LIVE' : 'CHỜ'].filter(Boolean).join(' · ');
-
     return `
         <div class="ppa-scorebug">
             <div class="ppa-banner-top">VACIF PICKLE BEER 2026</div>
@@ -1759,7 +1757,6 @@ export function renderLiveHudScoreboardHtml(state, liveCtrl = {}) {
                     </div>
                 </div>
             </div>
-            <div class="ppa-banner-bottom ${isLive ? 'is-live' : ''}">${escapeHtml(subInfo)}</div>
         </div>
     `;
 }

@@ -299,13 +299,17 @@ export class LiveTvViewerController {
         room.on(RoomEvent.TrackSubscribed, (track) => attachTrack(track));
         room.on(RoomEvent.TrackUnsubscribed, (track) => {
             try { track.detach(); } catch {}
+            if (track.kind === Track.Kind.Video) {
+                this.state = 'waiting';
+                this._emit();
+            }
         });
         room.on(RoomEvent.Reconnecting, () => {
             this.state = 'reconnecting';
             this._emit();
         });
         room.on(RoomEvent.Reconnected, () => {
-            this.state = 'live';
+            this.state = this.videoEl?.srcObject ? 'live' : 'waiting';
             this._emit();
         });
         room.on(RoomEvent.Disconnected, () => {
@@ -318,15 +322,17 @@ export class LiveTvViewerController {
         await room.connect(url, token);
 
         // Attach any already-published tracks
+        let hasVideo = false;
         for (const participant of room.remoteParticipants.values()) {
             for (const pub of participant.trackPublications.values()) {
                 if (pub.isSubscribed && pub.track) {
+                    if (pub.track.kind === Track.Kind.Video) hasVideo = true;
                     attachTrack(pub.track);
                 }
             }
         }
-        if (this.state === 'connecting') {
-            this.state = 'live';
+        if (!hasVideo && this.state === 'connecting') {
+            this.state = 'waiting';
             this._emit();
         }
     }

@@ -104,6 +104,7 @@ textarea:focus-visible {
     position: sticky;
     top: 0;
     z-index: 30;
+    padding-top: env(safe-area-inset-top);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
@@ -8438,13 +8439,9 @@ body.tv-mode .main-container {
    ============================================================================ */
 .live-camera-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     z-index: 9999;
     background: #000;
     display: flex;
@@ -8476,47 +8473,52 @@ body.tv-mode .main-container {
     display: inline-flex;
     flex-direction: column;
     align-items: stretch;
-    min-width: 240px;
-    max-width: 340px;
+    min-width: 215px;
+    max-width: 290px;
     color: #fff;
-    filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
+    filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.4));
 }
 
 .ppa-banner-top {
-    align-self: flex-start;
-    background: rgba(255, 255, 255, 0.94);
-    color: #09090b;
-    font-size: 9px;
+    width: 100%;
+    text-align: center;
+    background: rgba(14, 37, 74, 0.84);
+    backdrop-filter: blur(8px);
+    color: #e2e8f0;
+    font-size: 8.5px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    padding: 2px 10px;
-    border-radius: 4px 4px 0 0;
+    padding: 2px 8px;
+    border-radius: 0 4px 0 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .ppa-main-box {
     display: flex;
     align-items: stretch;
-    background: rgba(12, 14, 18, 0.94);
-    border-radius: 0 6px 6px 0;
+    background: rgba(14, 37, 74, 0.76);
+    backdrop-filter: blur(8px);
+    border-radius: 0 4px 4px 0;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-left: none;
 }
 
 .ppa-logo-col {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0 10px;
-    background: #09090b;
-    border-right: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 0 8px;
+    background: rgba(255, 255, 255, 0.94);
+    border-right: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .ppa-logo-text {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 900;
     letter-spacing: -0.02em;
-    color: #fff;
+    color: #1d4ed8;
 }
 
 .ppa-rows-col {
@@ -8529,18 +8531,18 @@ body.tv-mode .main-container {
 .ppa-scorebug-row {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 3px 0 3px 8px;
-    min-height: 24px;
+    gap: 6px;
+    padding: 2px 0 2px 7px;
+    min-height: 20px;
 }
 
 .ppa-scorebug-row + .ppa-scorebug-row {
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .ppa-team-bar {
     width: 3px;
-    height: 14px;
+    height: 12px;
     border-radius: 2px;
     flex-shrink: 0;
 }
@@ -8548,54 +8550,100 @@ body.tv-mode .main-container {
 .ppa-player-names {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 800;
     letter-spacing: 0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding-right: 8px;
+    padding-right: 6px;
 }
 
 .ppa-pts {
-    min-width: 28px;
-    align-self: stretch;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    font-weight: 900;
-    color: #fff;
-    padding: 0 6px;
-}
-
-.ppa-sets-col {
-    min-width: 26px;
+    min-width: 24px;
     align-self: stretch;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 13px;
     font-weight: 900;
-    background: #166534;
     color: #fff;
-    padding: 0 6px;
+    padding: 0 5px;
+}
+
+.ppa-sets-col {
+    min-width: 22px;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 900;
+    background: rgba(22, 101, 52, 0.88);
+    color: #fff;
+    padding: 0 5px;
 }
 
 .ppa-banner-bottom {
-    align-self: flex-start;
-    background: rgba(255, 255, 255, 0.92);
-    color: #18181b;
-    font-size: 9px;
+    width: 100%;
+    text-align: center;
+    background: rgba(14, 37, 74, 0.82);
+    backdrop-filter: blur(8px);
+    color: #cbd5e1;
+    font-size: 8.5px;
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    padding: 2px 10px;
-    border-radius: 0 0 4px 4px;
+    padding: 2px 8px;
+    border-radius: 0 0 4px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .ppa-banner-bottom.is-live {
-    color: #dc2626;
+    color: #fca5a5;
+}
+
+/* Multi-court TV direct view */
+.tv-multi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 16px;
+}
+
+.tv-multi-card {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+    border-radius: 12px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tv-multi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+}
+
+.tv-multi-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #09090b;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+}
+
+.tv-multi-overlay-bug {
+    position: absolute;
+    left: 0;
+    bottom: 8px;
+    z-index: 3;
+    pointer-events: none;
+}
+
+body.live-recording-fullscreen {
+    background: #000 !important;
+    overflow: hidden !important;
 }
 
 body.live-recording-fullscreen #nav-root,
@@ -8611,8 +8659,8 @@ body.live-recording-fullscreen #page-root {
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 10px max(22px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+    padding: 8px max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) 0;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
 }
 
 .live-hud-score-wrap {

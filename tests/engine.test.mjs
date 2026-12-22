@@ -420,7 +420,12 @@ test('Court Board, Form guide, Tiebreaker annotation, Player Search, and TV Mode
     assert.ok(tvHtml.includes('VaciF PickleBeer 2026 Team League'));
     assert.ok(tvHtml.includes('tv-live-grid'));
     assert.ok(tvHtml.includes('Thoát TV Mode'));
-    assert.ok(tvHtml.includes('Set 1'));
+    assert.ok(tvHtml.includes('href="#tv/court/01"'));
+    assert.ok(tvHtml.includes('ppa-scorebug'));
+
+    const tvCourtHtml = renderTvModeView(state, { tvCourtId: '01' });
+    assert.ok(tvCourtHtml.includes('href="#tv"'));
+    assert.ok(tvCourtHtml.includes('Set 1'));
 
     const tvStylesCss = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
     assert.equal(tvStylesCss.includes('.header-actions [data-action="toggle-tv-mode"] {\n        display: none;') || tvStylesCss.includes('.header-actions [data-action="toggle-tv-mode"] {\r\n        display: none;'), false);
@@ -434,7 +439,7 @@ test('Court Board, Form guide, Tiebreaker annotation, Player Search, and TV Mode
         sm.format_override = null;
     });
     const emptyTvHtml = renderTvModeView(noLiveState);
-    assert.ok(emptyTvHtml.includes('tv-empty-card'));
+    assert.ok(emptyTvHtml.includes('tv-video-placeholder'));
 });
 
 test('Live view hides upcoming pairs, shows ready pairs subdued, and distinguishes Set 1-3 vs Chung cuoc', () => {
@@ -461,9 +466,9 @@ test('Live view hides upcoming pairs, shows ready pairs subdued, and distinguish
 
     // 2. Live filter & TV Mode show live + ready, hide upcoming, and display clear headers
     const liveTabHtml = renderMatchesTab(state, { status: 'live', round: 'all', teamId: 'all', view: 'list', query: '' }, false);
-    const tvHtml = renderTvModeView(state);
+    const tvCourtHtml = renderTvModeView(state, { tvCourtId: '01' });
 
-    for (const html of [liveTabHtml, tvHtml]) {
+    for (const html of [liveTabHtml, tvCourtHtml]) {
         assert.ok(html.includes('Tỉ số đội'));
         assert.ok(html.includes('ppa-sub-card is-live'));
         assert.ok(html.includes('Bo3'));

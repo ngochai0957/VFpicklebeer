@@ -244,19 +244,85 @@ const liveTvViewer = new LiveTvViewerController({
 let pendingTvStreamId = null;
 let tvCourtPollTimer = null;
 
+const tvMultiViewers = new Map();
+const pendingTvMultiStreams = new Map();
+
+async function syncMultiTvCourtConnections() {
+    if (!appState.tvMode || appState.tvCourtId || !appState.data) {
+        for (const viewer of tvMultiViewers.values()) {
+            await viewer.disconnect();
+        }
+        tvMultiViewers.clear();
+        pendingTvMultiStreams.clear();
+        return;
+    }
+
+    const courts = Array.isArray(appState.data.courts) && appState.data.courts.length > 0
+        ? appState.data.courts
+        : [{ id: '01', court_number: '01' }, { id: '02', court_number: '02' }];
+
+    for (const c of courts) {
+        const code = normalizeCourtCode(c.court_number || c.id);
+        const videoEl = document.getElementById(`tv-live-video-${code}`);
+        const placeholderEl = document.getElementById(`tv-video-placeholder-${code}`);
+        const activeStream = (appState.data.matchStreams || []).find(
+            (s) => normalizeCourtCode(s.court_id) === code && s.status === 'live'
+        );
+
+        let viewer = tvMultiViewers.get(code);
+        if (!activeStream || !videoEl) {
+            pendingTvMultiStreams.delete(code);
+            if (viewer?.currentStreamId) await viewer.disconnect();
+            if (placeholderEl) placeholderEl.classList.remove('hidden');
+            continue;
+        }
+
+        if (!viewer) {
+            viewer = new LiveTvViewerController({
+                onStateChange: (info) => {
+                    const ph = document.getElementById(`tv-video-placeholder-${code}`);
+                    if (ph) ph.classList.toggle('hidden', info.state === 'live');
+                }
+            });
+            tvMultiViewers.set(code, viewer);
+        }
+
+        if (
+            pendingTvMultiStreams.get(code) === activeStream.id
+            || (viewer.currentStreamId === activeStream.id && (viewer.state === 'live' || viewer.state === 'connecting'))
+        ) {
+            continue;
+        }
+
+        pendingTvMultiStreams.set(code, activeStream.id);
+        try {
+            const tokenData = await store.getViewerToken(activeStream.id, getOrCreateDeviceId());
+            if (pendingTvMultiStreams.get(code) !== activeStream.id) continue;
+            await viewer.connectAndWatch({
+                streamId: activeStream.id,
+                url: tokenData.url,
+                token: tokenData.token,
+                videoEl
+            });
+        } catch {
+            if (pendingTvMultiStreams.get(code) === activeStream.id) pendingTvMultiStreams.delete(code);
+        }
+    }
+}
+
 function ensureTvCourtPolling() {
     if (tvCourtPollTimer) {
         clearInterval(tvCourtPollTimer);
         tvCourtPollTimer = null;
     }
-    if (!appState.tvMode || !appState.tvCourtId) return;
+    if (!appState.tvMode) return;
     tvCourtPollTimer = setInterval(async () => {
-        if (!appState.tvMode || !appState.tvCourtId) {
+        if (!appState.tvMode) {
             clearInterval(tvCourtPollTimer);
             tvCourtPollTimer = null;
             return;
         }
-        if (liveTvViewer.state === 'live') return;
+        if (appState.tvCourtId && liveTvViewer.state === 'live') return;
         try {
             const latest = await store.fetchState();
             appState.data = latest;
@@ -825,8 +891,18 @@ function renderMainContent() {
             syncTvCourtVideoConnection();
             return;
         }
+        const existingTvMultiShell = mainEl.querySelector('.tv-multi-shell');
+        if (!appState.tvCourtId && existingTvMultiShell) {
+            for (const box of existingTvMultiShell.querySelectorAll('[data-tv-scoreboard-court]')) {
+                const code = box.getAttribute('data-tv-scoreboard-court');
+                if (code) box.innerHTML = renderTvCourtScoreboardHtml(code, state);
+            }
+            syncMultiTvCourtConnections();
+            return;
+        }
         mainEl.innerHTML = renderTvModeView(state, { tvCourtId: appState.tvCourtId });
         syncTvCourtVideoConnection();
+        syncMultiTvCourtConnections();
         ensureTvCourtPolling();
         return;
     }
@@ -837,6 +913,7 @@ function renderMainContent() {
     if (liveTvViewer.currentStreamId) {
         liveTvViewer.disconnect();
     }
+    syncMultiTvCourtConnections();
 
     if (appState.activeTab === 'admin' && appState.isAdmin) {
         // Keep active camera preview/stream element untouched during background realtime refreshes
@@ -877,7 +954,9 @@ function renderModal() {
     if (appState.modal.type === 'login') {
         modalRoot.innerHTML = renderAdminLoginModal(store.mode, appState.modal.error || '');
         const pwInput = document.getElementById('admin-login-password');
-        if (pwInput) pwInput.focus();
+        if (pwInput && typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches) {
+            pwInput.focus();
+        }
         return;
     }
 
@@ -1392,6 +1471,9 @@ async function handleAction(action, el, event) {
 
     if (action === 'tv-unmute-video') {
         liveTvViewer.setMuted(false);
+        for (const viewer of tvMultiViewers.values()) {
+            viewer.setMuted(false);
+        }
         el.textContent = '🔊 Đã bật tiếng';
         return;
     }
@@ -1441,8 +1523,22 @@ async function handleAction(action, el, event) {
             try {
                 await livePublisher.startPreview(videoEl, { facingMode: ctrl.facingMode });
                 ctrl.hasPreview = true;
+
+                // If this court/match already has a 'live' stream in DB (e.g. phone reloaded),
+                // automatically resume publishing to that LiveKit room!
+                const existingLive = (appState.data?.matchStreams || []).find(
+                    (s) => normalizeCourtCode(s.court_id) === detectedCourt
+                        && s.team_match_id === ctrl.teamMatchId
+                        && s.status === 'live'
+                );
+                if (existingLive && store.mode === 'supabase' && livePublisher.connectionState !== 'live') {
+                    const deviceId = getOrCreateDeviceId();
+                    const tokenData = await store.getPublisherToken(existingLive.id, deviceId);
+                    await livePublisher.connectAndPublish({ url: tokenData.url, token: tokenData.token });
+                    showToast(`Đã kết nối lại luồng Camera Sân ${detectedCourt}!`);
+                }
             } catch (err) {
-                showToast(err.message || 'Không thể mở camera.', true);
+                showToast(err.message || 'Không thể mở / kết nối camera.', true);
             }
         }
         return;

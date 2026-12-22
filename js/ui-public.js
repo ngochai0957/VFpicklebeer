@@ -1583,6 +1583,7 @@ export function renderTvModeView(state, options = {}) {
                         <h1 class="tv-title">${escapeHtml(state.tournament.name)} — Sân ${escapeHtml(normCourt)}</h1>
                     </div>
                     <div class="tv-topbar-actions">
+                        <a href="#tv" class="smallbtn">← Quay lại</a>
                         <button type="button" class="smallbtn" data-action="tv-toggle-fit" title="Đổi kiểu lấp đầy / vừa khung">⤢ Vừa khung</button>
                         <button type="button" class="smallbtn" data-action="tv-fullscreen" title="Phóng to toàn màn hình TV">⛶ Toàn màn hình</button>
                         <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
@@ -1608,28 +1609,87 @@ export function renderTvModeView(state, options = {}) {
         `;
     }
 
+    const courts = Array.isArray(state.courts) && state.courts.length > 0
+        ? state.courts
+        : [
+            { id: '01', court_number: '01', name: 'Court 01' },
+            { id: '02', court_number: '02', name: 'Court 02' }
+        ];
+
+    const renderPpaBugForCourt = (courtCode, activeStream, targetTm) => {
+        const sides = targetTm ? resolveTeamMatchDisplaySides(targetTm, teamsMap, state.subMatches) : { teamA: null, teamB: null };
+        const subId = activeStream?.sub_match_id || '';
+        const sm = subId
+            ? (state.subMatches || []).find((s) => s.id === subId)
+            : (targetTm ? (state.subMatches || []).find((s) => s.team_match_id === targetTm.id && s.status === 'live') || (state.subMatches || []).find((s) => s.team_match_id === targetTm.id) : null);
+        const pairA = sm ? resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a') : null;
+        const pairB = sm ? resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b') : null;
+        const nameA = [pairA?.player_1, pairA?.player_2].filter(Boolean).join(' / ') || sides.teamA?.name || 'Team A';
+        const nameB = [pairB?.player_1, pairB?.player_2].filter(Boolean).join(' / ') || sides.teamB?.name || 'Team B';
+        const sets = Array.isArray(sm?.sets) && sm.sets.length > 0 ? sm.sets : [{ a: 0, b: 0 }];
+        const curSet = sets[sets.length - 1] || { a: 0, b: 0 };
+        const ev = sm ? evaluateSubMatch(sm, config) : { winsA: 0, winsB: 0 };
+        return `
+            <div class="ppa-scorebug">
+                <div class="ppa-banner-top">VACIF PICKLE BEER 2026</div>
+                <div class="ppa-main-box">
+                    <div class="ppa-logo-col"><span class="ppa-logo-text">VaciF</span></div>
+                    <div class="ppa-rows-col">
+                        <div class="ppa-scorebug-row">
+                            <span class="ppa-team-bar" style="background:${escapeHtml(sides.teamA?.color || '#2563EB')};"></span>
+                            <span class="ppa-player-names">${escapeHtml(nameA)}</span>
+                            <span class="ppa-pts tabular">${Number(curSet.a) || 0}</span>
+                            ${sets.length > 1 ? `<span class="ppa-sets-col tabular">${ev.winsA}</span>` : ''}
+                        </div>
+                        <div class="ppa-scorebug-row">
+                            <span class="ppa-team-bar" style="background:${escapeHtml(sides.teamB?.color || '#10B981')};"></span>
+                            <span class="ppa-player-names">${escapeHtml(nameB)}</span>
+                            <span class="ppa-pts tabular">${Number(curSet.b) || 0}</span>
+                            ${sets.length > 1 ? `<span class="ppa-sets-col tabular">${ev.winsB}</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    };
+
+    const multiCourtHtml = courts.map((c) => {
+        const code = normalizeCourtCode(c.court_number || c.id);
+        const activeStream = (state.matchStreams || []).find(
+            (s) => normalizeCourtCode(s.court_id) === code && ['live', 'connecting', 'interrupted', 'created'].includes(s.status)
+        );
+        const isLiveStream = activeStream?.status === 'live';
+        let targetTm = activeStream ? (state.teamMatches || []).find((m) => m.id === activeStream.team_match_id) : null;
+        if (!targetTm) {
+            targetTm = (state.teamMatches || []).find((tm) => {
+                const ev = evaluateTeamMatch(tm, state.subMatches, config);
+                if (ev.effectiveStatus !== 'live') return false;
+                return getTeamMatchCourts(ev.subMatches, tm).map(normalizeCourtCode).includes(code) || normalizeCourtCode(tm.court) === code;
+            }) || null;
+        }
+        return `
+            <a href="#tv/court/${escapeHtml(code)}" class="tv-multi-card" data-tv-multi-court="${escapeHtml(code)}" data-stream-id="${escapeHtml(activeStream?.id || '')}">
+                <div class="tv-multi-stage">
+                    <video id="tv-live-video-${escapeHtml(code)}" class="tv-live-video" data-tv-court="${escapeHtml(code)}" autoplay playsinline muted></video>
+                    <div id="tv-video-placeholder-${escapeHtml(code)}" class="tv-video-placeholder ${isLiveStream ? 'hidden' : ''}">
+                        <div class="tv-placeholder-badge">COURT ${escapeHtml(code)}</div>
+                        <div class="tv-placeholder-title">${isLiveStream ? 'Đang kết nối luồng camera...' : 'Đang chờ tín hiệu Camera từ sân'}</div>
+                    </div>
+                    <div class="tv-multi-overlay-bug" data-tv-bug-court="${escapeHtml(code)}">
+                        ${targetTm ? renderPpaBugForCourt(code, activeStream, targetTm) : ''}
+                    </div>
+                </div>
+            </a>
+        `;
+    }).join('');
+
     const liveMatches = (state.teamMatches || []).filter((tm) => {
         const ev = evaluateTeamMatch(tm, state.subMatches, config);
         return ev.effectiveStatus === 'live';
     });
 
-    const courtsHtml = (state.courts || []).map((c) => {
-        const code = normalizeCourtCode(c.court_number || c.id);
-        return `<a href="#tv/court/${escapeHtml(code)}" class="smallbtn">📺 TV Sân ${escapeHtml(code)}</a>`;
-    }).join('');
-
-    const liveCardsHtml = liveMatches.length > 0
-        ? `<div class="tv-live-grid">${liveMatches.map((tm) => renderTeamMatchCard(tm, context, false, { liveOnly: true })).join('')}</div>`
-        : `
-            <div class="card card-pad tv-empty-card">
-                <div class="tv-empty-title">Hiện chưa có trận nào đang thi đấu LIVE</div>
-                <p class="section-sub" style="margin:6px 0 14px;">Các trận đang diễn ra sẽ hiển thị tỉ số đội và tỉ số từng set tại đây theo thời gian thực.</p>
-                <button type="button" class="button" data-action="toggle-tv-mode">Quay lại Bảng chính</button>
-            </div>
-        `;
-
     return `
-        <section class="tv-shell">
+        <section class="tv-shell tv-multi-shell">
             <div class="tv-topbar">
                 <div class="tv-topbar-info">
                     <div class="tv-topbar-meta">
@@ -1639,17 +1699,15 @@ export function renderTvModeView(state, options = {}) {
                     <h1 class="tv-title">${escapeHtml(state.tournament.name)}</h1>
                 </div>
                 <div class="tv-topbar-actions">
-                    ${courtsHtml}
+                    <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
                     <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới tỉ số" aria-label="Làm mới tỉ số">${refreshIcon}</button>
                     <button type="button" class="smallbtn" data-action="toggle-tv-mode">Thoát TV Mode</button>
                 </div>
             </div>
 
-            <div class="tv-section-head">
-                <h2 class="section-title"><span class="pulse-dot"></span>Đang Thi Đấu (${liveMatches.length})</h2>
-                <span class="section-sub">Tỉ số trận &amp; từng set trực tiếp</span>
+            <div class="tv-multi-grid tv-live-grid">
+                ${multiCourtHtml}
             </div>
-            ${liveCardsHtml}
         </section>
     `;
 }
