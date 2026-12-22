@@ -1481,7 +1481,8 @@ async function handleAction(action, el, event) {
         for (const viewer of tvMultiViewers.values()) {
             viewer.setMuted(false);
         }
-        el.textContent = '🔊 Đã bật tiếng';
+        el.textContent = 'Đã bật tiếng';
+        el.classList.add('is-active');
         return;
     }
 

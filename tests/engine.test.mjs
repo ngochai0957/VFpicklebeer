@@ -419,7 +419,7 @@ test('Court Board, Form guide, Tiebreaker annotation, Player Search, and TV Mode
     assert.ok(tvHtml.includes('TV Mode'));
     assert.ok(tvHtml.includes('VaciF PickleBeer 2026 Team League'));
     assert.ok(tvHtml.includes('tv-live-grid'));
-    assert.ok(tvHtml.includes('Thoát TV Mode'));
+    assert.ok(tvHtml.includes('Thoát TV'));
     assert.ok(tvHtml.includes('href="#tv/court/01"'));
     assert.ok(tvHtml.includes('ppa-scorebug'));
 

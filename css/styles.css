@@ -8717,4 +8717,39 @@ body.live-recording-fullscreen #page-root {
     flex-wrap: wrap;
     gap: 6px;
     justify-content: flex-end;
+    align-items: center;
+}
+
+.tv-topbar-actions .smallbtn {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tv-topbar-actions .smallbtn.icon-only {
+    width: 32px;
+    padding: 0;
+}
+
+.tv-topbar-actions .smallbtn.is-active {
+    background: #ecfdf5;
+    color: #047857;
+    border-color: #a7f3d0;
+}
+
+.tv-topbar-actions .tv-btn-exit {
+    background: #18181b;
+    color: #fff;
+    border-color: #18181b;
 }

@@ -1583,12 +1583,11 @@ export function renderTvModeView(state, options = {}) {
                         <h1 class="tv-title">${escapeHtml(state.tournament.name)} — Sân ${escapeHtml(normCourt)}</h1>
                     </div>
                     <div class="tv-topbar-actions">
-                        <a href="#tv" class="smallbtn">← Quay lại</a>
-                        <button type="button" class="smallbtn" data-action="tv-toggle-fit" title="Đổi kiểu lấp đầy / vừa khung">⤢ Vừa khung</button>
-                        <button type="button" class="smallbtn" data-action="tv-fullscreen" title="Phóng to toàn màn hình TV">⛶ Toàn màn hình</button>
-                        <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
+                        <a href="#tv" class="smallbtn tv-btn-back">Quay lại</a>
+                        <button type="button" class="smallbtn" data-action="tv-fullscreen">Toàn màn hình</button>
+                        <button type="button" class="smallbtn" data-action="tv-unmute-video">Bật tiếng</button>
                         <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới" aria-label="Làm mới">${refreshIcon}</button>
-                        <button type="button" class="smallbtn" data-action="toggle-tv-mode">Thoát TV</button>
+                        <button type="button" class="smallbtn tv-btn-exit" data-action="toggle-tv-mode">Thoát TV</button>
                     </div>
                 </div>
 
@@ -1699,9 +1698,9 @@ export function renderTvModeView(state, options = {}) {
                     <h1 class="tv-title">${escapeHtml(state.tournament.name)}</h1>
                 </div>
                 <div class="tv-topbar-actions">
-                    <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
+                    <button type="button" class="smallbtn" data-action="tv-unmute-video">Bật tiếng</button>
                     <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới tỉ số" aria-label="Làm mới tỉ số">${refreshIcon}</button>
-                    <button type="button" class="smallbtn" data-action="toggle-tv-mode">Thoát TV Mode</button>
+                    <button type="button" class="smallbtn tv-btn-exit" data-action="toggle-tv-mode">Thoát TV</button>
                 </div>
             </div>
 
