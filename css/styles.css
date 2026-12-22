@@ -8441,7 +8441,7 @@ body.tv-mode .main-container {
     background: #000;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-end;
     overflow: hidden;
 }
 
@@ -8547,12 +8547,17 @@ body.tv-mode .main-container {
     position: relative;
     z-index: 2;
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
     flex-wrap: wrap;
-    padding: 12px 16px;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0));
+    padding: 14px 16px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+}
+
+.live-hud-score-wrap {
+    display: flex;
+    align-items: flex-end;
 }
 
 .live-hud-controls-left,

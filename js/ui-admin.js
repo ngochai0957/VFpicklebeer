@@ -1759,12 +1759,6 @@ export function renderLiveHudScoreboardHtml(state, liveCtrl = {}) {
 
 export function renderLiveCameraOverlay(state, adminState) {
     const liveCtrl = adminState?.liveController || {};
-    const courts = Array.isArray(state?.courts) && state.courts.length > 0
-        ? state.courts
-        : [
-            { id: '01', court_number: '01', name: 'Court 01' },
-            { id: '02', court_number: '02', name: 'Court 02' }
-        ];
     const courtId = normalizeCourtId(liveCtrl.courtId || '01') || '01';
     const streams = Array.isArray(state?.matchStreams) ? state.matchStreams : [];
     const activeStream = streams.find(
@@ -1772,24 +1766,13 @@ export function renderLiveCameraOverlay(state, adminState) {
     );
     const isStreaming = liveCtrl.connectionState === 'live' || activeStream?.status === 'live';
 
-    const courtOptions = courts.map((c) => {
-        const cid = normalizeCourtId(c.court_number || c.id);
-        return `<option value="${escapeHtml(cid)}" ${cid === courtId ? 'selected' : ''}>Sân ${escapeHtml(cid)}</option>`;
-    }).join('');
-
     return `
         <div id="live-camera-overlay" class="live-camera-overlay">
             <video id="live-camera-preview" class="live-camera-fullscreen-video" autoplay playsinline muted></video>
 
-            <div id="live-hud-scoreboard" class="live-hud-top">
-                ${renderLiveHudScoreboardHtml(state, liveCtrl)}
-            </div>
-
             <div class="live-hud-bottom">
-                <div class="live-hud-controls-left">
-                    <select class="live-hud-court-select" data-action="live-select-court" ${isStreaming ? 'disabled' : ''}>${courtOptions}</select>
-                    <button type="button" class="live-hud-btn" data-action="live-switch-camera">Đổi Cam</button>
-                    <button type="button" class="live-hud-btn" data-action="live-toggle-mic">${liveCtrl.micEnabled === false ? 'Mic: Tắt' : 'Mic: Bật'}</button>
+                <div id="live-hud-scoreboard" class="live-hud-score-wrap">
+                    ${renderLiveHudScoreboardHtml(state, liveCtrl)}
                 </div>
                 <div class="live-hud-controls-right">
                     ${!isStreaming ? `
