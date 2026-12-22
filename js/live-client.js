@@ -246,6 +246,7 @@ export class LiveTvViewerController {
         this.currentStreamId = null;
         this.state = 'idle'; // idle | connecting | live | reconnecting | waiting | error
         this.videoEl = null;
+        this.audioEls = [];
     }
 
     _emit(extra = {}) {
@@ -275,13 +276,20 @@ export class LiveTvViewerController {
         this.room = room;
 
         const attachTrack = (track) => {
-            if (!this.videoEl) return;
-            if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
+            if (track.kind === Track.Kind.Video) {
+                if (!this.videoEl) return;
                 track.attach(this.videoEl);
-                if (track.kind === Track.Kind.Video) {
-                    this.state = 'live';
-                    this._emit();
-                }
+                this.videoEl.play?.().catch(() => {});
+                this.state = 'live';
+                this._emit();
+            } else if (track.kind === Track.Kind.Audio) {
+                const audioEl = track.attach();
+                audioEl.muted = this.videoEl ? this.videoEl.muted : true;
+                audioEl.autoplay = true;
+                audioEl.style.display = 'none';
+                document.body.appendChild(audioEl);
+                audioEl.play?.().catch(() => {});
+                this.audioEls.push(audioEl);
             }
         };
 
@@ -320,8 +328,23 @@ export class LiveTvViewerController {
         }
     }
 
+    setMuted(muted) {
+        if (this.videoEl) {
+            this.videoEl.muted = muted;
+            if (!muted) this.videoEl.play?.().catch(() => {});
+        }
+        for (const a of this.audioEls) {
+            a.muted = muted;
+            if (!muted) a.play?.().catch(() => {});
+        }
+    }
+
     async disconnect() {
         this.currentStreamId = null;
+        for (const a of this.audioEls) {
+            try { a.remove(); } catch {}
+        }
+        this.audioEls = [];
         if (this.room) {
             try { await this.room.disconnect(); } catch {}
             this.room = null;

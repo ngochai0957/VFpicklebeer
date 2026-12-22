@@ -1362,12 +1362,8 @@ async function handleAction(action, el, event) {
     }
 
     if (action === 'tv-unmute-video') {
-        const videoEl = document.getElementById('tv-live-video');
-        if (videoEl) {
-            videoEl.muted = false;
-            await videoEl.play().catch(() => {});
-            el.textContent = '🔊 Đã bật tiếng';
-        }
+        liveTvViewer.setMuted(false);
+        el.textContent = '🔊 Đã bật tiếng';
         return;
     }
 
