@@ -242,6 +242,30 @@ const liveTvViewer = new LiveTvViewerController({
 });
 
 let pendingTvStreamId = null;
+let tvCourtPollTimer = null;
+
+function ensureTvCourtPolling() {
+    if (tvCourtPollTimer) {
+        clearInterval(tvCourtPollTimer);
+        tvCourtPollTimer = null;
+    }
+    if (!appState.tvMode || !appState.tvCourtId) return;
+    tvCourtPollTimer = setInterval(async () => {
+        if (!appState.tvMode || !appState.tvCourtId) {
+            clearInterval(tvCourtPollTimer);
+            tvCourtPollTimer = null;
+            return;
+        }
+        if (liveTvViewer.state === 'live') return;
+        try {
+            const latest = await store.fetchState();
+            appState.data = latest;
+            renderMainContent();
+        } catch {
+            // ignore transient polling error
+        }
+    }, 3500);
+}
 
 async function syncTvCourtVideoConnection() {
     if (!appState.tvMode || !appState.tvCourtId || !appState.data) {
@@ -803,7 +827,12 @@ function renderMainContent() {
         }
         mainEl.innerHTML = renderTvModeView(state, { tvCourtId: appState.tvCourtId });
         syncTvCourtVideoConnection();
+        ensureTvCourtPolling();
         return;
+    }
+    if (tvCourtPollTimer) {
+        clearInterval(tvCourtPollTimer);
+        tvCourtPollTimer = null;
     }
     if (liveTvViewer.currentStreamId) {
         liveTvViewer.disconnect();
@@ -1398,6 +1427,7 @@ async function handleAction(action, el, event) {
         ctrl.teamMatchId = el.dataset.matchId || '';
         ctrl.subMatchId = el.dataset.subId || '';
         ctrl.setIdx = Number(el.dataset.setIdx) || 0;
+        document.body.classList.add('live-recording-fullscreen');
         appState.modal = { type: 'live-camera' };
         renderModal();
 
@@ -1460,6 +1490,7 @@ async function handleAction(action, el, event) {
             await document.exitFullscreen().catch(() => {});
         }
         await livePublisher.disconnect({ stopCamera: true });
+        document.body.classList.remove('live-recording-fullscreen');
         appState.adminState.liveController.open = false;
         if (appState.modal?.type === 'live-camera') {
             appState.modal = null;
