@@ -261,7 +261,7 @@ async function syncMultiTvCourtConnections() {
         ? appState.data.courts
         : [{ id: '01', court_number: '01' }, { id: '02', court_number: '02' }];
 
-    for (const c of courts) {
+    await Promise.all(courts.map(async (c) => {
         const code = normalizeCourtCode(c.court_number || c.id);
         const videoEl = document.getElementById(`tv-live-video-${code}`);
         const placeholderEl = document.getElementById(`tv-video-placeholder-${code}`);
@@ -274,7 +274,7 @@ async function syncMultiTvCourtConnections() {
             pendingTvMultiStreams.delete(code);
             if (viewer?.currentStreamId) await viewer.disconnect();
             if (placeholderEl) placeholderEl.classList.remove('hidden');
-            continue;
+            return;
         }
 
         if (!viewer) {
@@ -287,17 +287,20 @@ async function syncMultiTvCourtConnections() {
             tvMultiViewers.set(code, viewer);
         }
 
-        if (
-            pendingTvMultiStreams.get(code) === activeStream.id
-            || (viewer.currentStreamId === activeStream.id && (viewer.state === 'live' || viewer.state === 'connecting'))
-        ) {
-            continue;
+        // If already live on this stream, nothing to do
+        if (viewer.currentStreamId === activeStream.id && viewer.state === 'live' && videoEl.srcObject) {
+            return;
+        }
+
+        // If currently connecting in-flight, wait for it
+        if (pendingTvMultiStreams.get(code) === activeStream.id) {
+            return;
         }
 
         pendingTvMultiStreams.set(code, activeStream.id);
         try {
             const tokenData = await store.getViewerToken(activeStream.id, getOrCreateDeviceId());
-            if (pendingTvMultiStreams.get(code) !== activeStream.id) continue;
+            if (pendingTvMultiStreams.get(code) !== activeStream.id) return;
             await viewer.connectAndWatch({
                 streamId: activeStream.id,
                 url: tokenData.url,
@@ -305,9 +308,13 @@ async function syncMultiTvCourtConnections() {
                 videoEl
             });
         } catch {
-            if (pendingTvMultiStreams.get(code) === activeStream.id) pendingTvMultiStreams.delete(code);
+            // allow retry on next poll
+        } finally {
+            if (pendingTvMultiStreams.get(code) === activeStream.id && viewer.state !== 'live') {
+                pendingTvMultiStreams.delete(code);
+            }
         }
-    }
+    }));
 }
 
 function ensureTvCourtPolling() {
