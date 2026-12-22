@@ -508,7 +508,7 @@ test('Live view hides upcoming pairs, shows ready pairs subdued, and distinguish
     assert.ok(adminHtml.includes('Sắp đấu'));
     assert.ok(adminHtml.includes('Đang đấu'));
     assert.ok(adminHtml.includes('Hoàn thành') || adminHtml.includes('✓ Xong'));
-    assert.equal(adminHtml.includes('data-action="move-sub-order"'), false);
+    assert.ok(adminHtml.includes('data-action="move-sub-order"'));
 
     // 4. Smart status sorting surfaces live pairs first, and explicit displayOrder overrides order cleanly
     subs[0].status = 'completed';
@@ -1330,7 +1330,7 @@ test('customizable level court entry order and cross-level team pairings in auto
     assert.equal(scoresTabHtml.includes('data-action="sub-pair-select"'), false);
     assert.ok(scoresTabHtml.includes('>Trận 1<'));
     assert.equal(scoresTabHtml.includes('data-action="apply-match-level-order"'), false);
-    assert.equal(scoresTabHtml.includes('data-action="move-sub-order"'), false);
+    assert.ok(scoresTabHtml.includes('data-action="move-sub-order"'));
 
     // Completed Set 1 in Trận 1 completely omits the court scorer box (only shows again if reset), while live Set 2 in Trận 1 is expanded
     assert.ok(scoresTabHtml.includes('set-editor-block set-state-completed is-set-collapsed'));
