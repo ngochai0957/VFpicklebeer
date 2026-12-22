@@ -1608,19 +1608,40 @@ export function renderTvModeView(state, options = {}) {
         `;
     }
 
-    const courts = Array.isArray(state.courts) && state.courts.length > 0
-        ? state.courts
-        : [
-            { id: '01', court_number: '01', name: 'Court 01' },
-            { id: '02', court_number: '02', name: 'Court 02' }
-        ];
+    const activeCourtEntries = new Map();
 
-    const renderPpaBugForCourt = (courtCode, activeStream, targetTm) => {
+    // 1. Courts with an active stream
+    for (const s of state.matchStreams || []) {
+        if (!['created', 'connecting', 'live', 'interrupted'].includes(s.status)) continue;
+        const code = normalizeCourtCode(s.court_id) || '01';
+        const tm = (state.teamMatches || []).find((m) => m.id === s.team_match_id) || null;
+        const sm = s.sub_match_id
+            ? (state.subMatches || []).find((x) => x.id === s.sub_match_id) || null
+            : null;
+        activeCourtEntries.set(code, { code, activeStream: s, targetTm: tm, activeSub: sm });
+    }
+
+    // 2. Courts with a sub_match strictly in 'live' status (Đang đấu)
+    for (const sm of state.subMatches || []) {
+        if (sm.status !== 'live') continue;
+        const tm = (state.teamMatches || []).find((m) => m.id === sm.team_match_id) || null;
+        if (!tm) continue;
+        const code = normalizeCourtCode(sm.format_override?.court || tm.court) || '01';
+        const existing = activeCourtEntries.get(code);
+        if (!existing) {
+            activeCourtEntries.set(code, { code, activeStream: null, targetTm: tm, activeSub: sm });
+        } else if (!existing.activeSub) {
+            existing.activeSub = sm;
+        }
+    }
+
+    const activeCourtsList = Array.from(activeCourtEntries.values()).sort((a, b) => a.code.localeCompare(b.code));
+
+    const renderPpaBugForCourt = (courtCode, activeStream, targetTm, activeSub) => {
         const sides = targetTm ? resolveTeamMatchDisplaySides(targetTm, teamsMap, state.subMatches) : { teamA: null, teamB: null };
-        const subId = activeStream?.sub_match_id || '';
-        const sm = subId
-            ? (state.subMatches || []).find((s) => s.id === subId)
-            : (targetTm ? (state.subMatches || []).find((s) => s.team_match_id === targetTm.id && s.status === 'live') || (state.subMatches || []).find((s) => s.team_match_id === targetTm.id) : null);
+        const sm = activeSub
+            || (activeStream?.sub_match_id ? (state.subMatches || []).find((s) => s.id === activeStream.sub_match_id) : null)
+            || (targetTm ? (state.subMatches || []).find((s) => s.team_match_id === targetTm.id && s.status === 'live') || (state.subMatches || []).find((s) => s.team_match_id === targetTm.id) : null);
         const pairA = sm ? resolveSubMatchPairPlayers(sm, sm.pair_a_id ? pairsMap.get(sm.pair_a_id) : null, 'a') : null;
         const pairB = sm ? resolveSubMatchPairPlayers(sm, sm.pair_b_id ? pairsMap.get(sm.pair_b_id) : null, 'b') : null;
         const nameA = [pairA?.player_1, pairA?.player_2].filter(Boolean).join(' / ') || sides.teamA?.name || 'Team A';
@@ -1652,20 +1673,8 @@ export function renderTvModeView(state, options = {}) {
         `;
     };
 
-    const multiCourtHtml = courts.map((c) => {
-        const code = normalizeCourtCode(c.court_number || c.id);
-        const activeStream = (state.matchStreams || []).find(
-            (s) => normalizeCourtCode(s.court_id) === code && ['live', 'connecting', 'interrupted', 'created'].includes(s.status)
-        );
+    const multiCourtHtml = activeCourtsList.map(({ code, activeStream, targetTm, activeSub }) => {
         const isLiveStream = activeStream?.status === 'live';
-        let targetTm = activeStream ? (state.teamMatches || []).find((m) => m.id === activeStream.team_match_id) : null;
-        if (!targetTm) {
-            targetTm = (state.teamMatches || []).find((tm) => {
-                const ev = evaluateTeamMatch(tm, state.subMatches, config);
-                if (ev.effectiveStatus !== 'live') return false;
-                return getTeamMatchCourts(ev.subMatches, tm).map(normalizeCourtCode).includes(code) || normalizeCourtCode(tm.court) === code;
-            }) || null;
-        }
         return `
             <a href="#tv/court/${escapeHtml(code)}" class="tv-multi-card" data-tv-multi-court="${escapeHtml(code)}" data-stream-id="${escapeHtml(activeStream?.id || '')}">
                 <div class="tv-multi-stage">
@@ -1675,17 +1684,22 @@ export function renderTvModeView(state, options = {}) {
                         <div class="tv-placeholder-title">${isLiveStream ? 'Đang kết nối luồng camera...' : 'Đang chờ tín hiệu Camera từ sân'}</div>
                     </div>
                     <div class="tv-multi-overlay-bug" data-tv-bug-court="${escapeHtml(code)}">
-                        ${targetTm ? renderPpaBugForCourt(code, activeStream, targetTm) : ''}
+                        ${targetTm ? renderPpaBugForCourt(code, activeStream, targetTm, activeSub) : ''}
                     </div>
                 </div>
             </a>
         `;
     }).join('');
 
-    const liveMatches = (state.teamMatches || []).filter((tm) => {
-        const ev = evaluateTeamMatch(tm, state.subMatches, config);
-        return ev.effectiveStatus === 'live';
-    });
+    const contentHtml = activeCourtsList.length > 0
+        ? `<div class="tv-multi-grid tv-live-grid">${multiCourtHtml}</div>`
+        : `
+            <div class="card card-pad tv-empty-card">
+                <div class="tv-empty-title">Hiện chưa có trận nào đang thi đấu LIVE</div>
+                <p class="section-sub" style="margin:6px 0 14px;">Các sân đang thi đấu hoặc phát livestream sẽ tự động hiển thị tại đây theo thời gian thực.</p>
+                <button type="button" class="button" data-action="toggle-tv-mode">Quay lại Bảng chính</button>
+            </div>
+        `;
 
     return `
         <section class="tv-shell tv-multi-shell">
@@ -1693,7 +1707,7 @@ export function renderTvModeView(state, options = {}) {
                 <div class="tv-topbar-info">
                     <div class="tv-topbar-meta">
                         <span class="tag tag-status-live"><span class="pulse-dot"></span>TV Mode</span>
-                        <span class="tv-live-count">${liveMatches.length} trận đang Live</span>
+                        <span class="tv-live-count">${activeCourtsList.length} sân đang Live</span>
                     </div>
                     <h1 class="tv-title">${escapeHtml(state.tournament.name)}</h1>
                 </div>
@@ -1704,9 +1718,7 @@ export function renderTvModeView(state, options = {}) {
                 </div>
             </div>
 
-            <div class="tv-multi-grid tv-live-grid">
-                ${multiCourtHtml}
-            </div>
+            ${contentHtml}
         </section>
     `;
 }

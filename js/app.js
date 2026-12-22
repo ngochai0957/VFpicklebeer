@@ -257,12 +257,17 @@ async function syncMultiTvCourtConnections() {
         return;
     }
 
-    const courts = Array.isArray(appState.data.courts) && appState.data.courts.length > 0
-        ? appState.data.courts
-        : [{ id: '01', court_number: '01' }, { id: '02', court_number: '02' }];
+    const courtEls = Array.from(document.querySelectorAll('[data-tv-multi-court]'));
+    const activeCodes = new Set(courtEls.map((el) => el.getAttribute('data-tv-multi-court')).filter(Boolean));
+    for (const [code, viewer] of tvMultiViewers.entries()) {
+        if (!activeCodes.has(code)) {
+            pendingTvMultiStreams.delete(code);
+            if (viewer?.currentStreamId) await viewer.disconnect();
+            tvMultiViewers.delete(code);
+        }
+    }
 
-    await Promise.all(courts.map(async (c) => {
-        const code = normalizeCourtCode(c.court_number || c.id);
+    await Promise.all(Array.from(activeCodes).map(async (code) => {
         const videoEl = document.getElementById(`tv-live-video-${code}`);
         const placeholderEl = document.getElementById(`tv-video-placeholder-${code}`);
         const activeStream = (appState.data.matchStreams || []).find(
@@ -900,12 +905,27 @@ function renderMainContent() {
         }
         const existingTvMultiShell = mainEl.querySelector('.tv-multi-shell');
         if (!appState.tvCourtId && existingTvMultiShell) {
-            for (const box of existingTvMultiShell.querySelectorAll('[data-tv-scoreboard-court]')) {
-                const code = box.getAttribute('data-tv-scoreboard-court');
-                if (code) box.innerHTML = renderTvCourtScoreboardHtml(code, state);
+            const renderedCodes = Array.from(existingTvMultiShell.querySelectorAll('[data-tv-multi-court]'))
+                .map((el) => el.getAttribute('data-tv-multi-court'))
+                .filter(Boolean)
+                .sort()
+                .join(',');
+            const nextCodes = Array.from(new Set([
+                ...(state.matchStreams || [])
+                    .filter((s) => ['created', 'connecting', 'live', 'interrupted'].includes(s.status))
+                    .map((s) => normalizeCourtCode(s.court_id) || '01'),
+                ...(state.subMatches || [])
+                    .filter((sm) => sm.status === 'live')
+                    .map((sm) => {
+                        const tm = (state.teamMatches || []).find((m) => m.id === sm.team_match_id);
+                        return normalizeCourtCode(sm.format_override?.court || tm?.court) || '01';
+                    })
+            ])).sort().join(',');
+
+            if (renderedCodes === nextCodes) {
+                syncMultiTvCourtConnections();
+                return;
             }
-            syncMultiTvCourtConnections();
-            return;
         }
         mainEl.innerHTML = renderTvModeView(state, { tvCourtId: appState.tvCourtId });
         syncTvCourtVideoConnection();
@@ -1520,6 +1540,22 @@ async function handleAction(action, el, event) {
         document.body.classList.add('live-recording-fullscreen');
         appState.modal = { type: 'live-camera' };
         renderModal();
+
+        // Automatically mark the sub_match (and team_match) as 'live' (Đang đấu) when entering Ghi hình
+        if (sm && sm.status !== 'live' && sm.status !== 'completed') {
+            store.updateSubMatch(sm.id, { status: 'live' })
+                .then((nextState) => {
+                    appState.data = nextState;
+                    const hud = document.getElementById('live-hud-scoreboard');
+                    if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
+                })
+                .catch(() => {});
+        }
+        if (tm && tm.status !== 'live' && tm.status !== 'completed') {
+            store.updateTeamMatch(tm.id, { status: 'live' })
+                .then((nextState) => { appState.data = nextState; })
+                .catch(() => {});
+        }
 
         const overlayEl = document.getElementById('live-camera-overlay');
         if (overlayEl) {

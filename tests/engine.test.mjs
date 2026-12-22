@@ -439,7 +439,7 @@ test('Court Board, Form guide, Tiebreaker annotation, Player Search, and TV Mode
         sm.format_override = null;
     });
     const emptyTvHtml = renderTvModeView(noLiveState);
-    assert.ok(emptyTvHtml.includes('tv-video-placeholder'));
+    assert.ok(emptyTvHtml.includes('tv-empty-card'));
 });
 
 test('Live view hides upcoming pairs, shows ready pairs subdued, and distinguishes Set 1-3 vs Chung cuoc', () => {
