@@ -95,8 +95,8 @@ export async function createLiveKitToken(opts: {
     canSubscribe: boolean;
     ttlSeconds?: number;
 }) {
-    const apiKey = Deno.env.get('LIVEKIT_API_KEY') ?? '';
-    const apiSecret = Deno.env.get('LIVEKIT_API_SECRET') ?? '';
+    const apiKey = (Deno.env.get('LIVEKIT_API_KEY') ?? '').trim();
+    const apiSecret = (Deno.env.get('LIVEKIT_API_SECRET') ?? '').trim();
     if (!apiKey || !apiSecret) {
         throw new ResponseError(500, 'LiveKit credentials are not configured on server');
     }
@@ -127,8 +127,8 @@ export function getLiveKitHttpUrl(): string {
 }
 
 async function createLiveKitServerToken(videoGrant: Record<string, unknown>) {
-    const apiKey = Deno.env.get('LIVEKIT_API_KEY') ?? '';
-    const apiSecret = Deno.env.get('LIVEKIT_API_SECRET') ?? '';
+    const apiKey = (Deno.env.get('LIVEKIT_API_KEY') ?? '').trim();
+    const apiSecret = (Deno.env.get('LIVEKIT_API_SECRET') ?? '').trim();
     if (!apiKey || !apiSecret) {
         throw new ResponseError(500, 'LiveKit credentials are not configured');
     }
@@ -216,7 +216,7 @@ export async function stopLiveKitEgress(egressId: string) {
 }
 
 export async function verifyLiveKitWebhook(req: Request, rawBody: string): Promise<boolean> {
-    const apiSecret = Deno.env.get('LIVEKIT_API_SECRET') ?? '';
+    const apiSecret = (Deno.env.get('LIVEKIT_API_SECRET') ?? '').trim();
     if (!apiSecret) return false;
 
     const authHeader = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();

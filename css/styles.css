@@ -8420,3 +8420,198 @@ body.tv-mode .main-container {
     margin-top: 8px;
     background: #000;
 }
+
+.tv-live-video.is-cover {
+    object-fit: cover;
+}
+
+.tv-court-shell:fullscreen {
+    background: var(--paper);
+    padding: 16px;
+    overflow: auto;
+}
+
+/* ============================================================================
+   Fullscreen Landscape Camera Overlay & Scoreboard HUD
+   ============================================================================ */
+.live-camera-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+}
+
+.live-camera-fullscreen-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 0;
+}
+
+.live-hud-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: flex-start;
+    padding: 14px 16px 0;
+    pointer-events: none;
+}
+
+.ppa-scorebug {
+    pointer-events: auto;
+    min-width: 240px;
+    max-width: 340px;
+    background: rgba(12, 14, 18, 0.88);
+    backdrop-filter: blur(8px);
+    color: #fff;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ppa-scorebug-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.ppa-status {
+    color: #a1a1aa;
+}
+
+.ppa-status.is-live {
+    color: #f87171;
+}
+
+.ppa-set-label {
+    color: #d4d4d8;
+}
+
+.ppa-scorebug-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ppa-team-bar {
+    width: 4px;
+    height: 18px;
+    border-radius: 2px;
+    flex-shrink: 0;
+}
+
+.ppa-player-names {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ppa-sets-won {
+    font-size: 12px;
+    font-weight: 700;
+    color: #a1a1aa;
+    padding: 0 4px;
+}
+
+.ppa-pts {
+    min-width: 28px;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 800;
+    background: #fff;
+    color: #09090b;
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+.live-hud-bottom {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+}
+
+.live-hud-score-wrap {
+    display: flex;
+    align-items: flex-end;
+}
+
+.live-hud-controls-left,
+.live-hud-controls-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.live-hud-court-select,
+.live-hud-btn {
+    background: rgba(24, 24, 27, 0.85);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.live-hud-start-btn {
+    background: #dc2626;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.live-hud-stop-btn {
+    background: rgba(24, 24, 27, 0.9);
+    color: #f87171;
+    border: 1px solid #ef4444;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+/* Rotate overlay automatically into landscape when mobile device is still held portrait */
+@media (max-width: 900px) and (orientation: portrait) {
+    .live-camera-overlay {
+        width: 100vh;
+        height: 100vw;
+        transform: rotate(90deg);
+        transform-origin: top left;
+        left: 100vw;
+        top: 0;
+        right: auto;
+        bottom: auto;
+    }
+}

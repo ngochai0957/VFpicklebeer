@@ -1572,7 +1572,7 @@ export function renderTvModeView(state, options = {}) {
                 <div class="tv-topbar">
                     <div class="tv-topbar-info">
                         <div class="tv-topbar-meta">
-                            <span class="tag ${isLiveStream ? 'tag-status-live' : 'tag-round'}">
+                            <span id="tv-live-pill" class="tag ${isLiveStream ? 'tag-status-live' : 'tag-round'}">
                                 ${isLiveStream ? '<span class="pulse-dot"></span>LIVE' : 'CHỜ PHÁT'} · COURT ${escapeHtml(normCourt)}
                             </span>
                             <span id="tv-video-conn-status" class="tv-live-count">${isLiveStream ? 'Đang kết nối video...' : 'Chưa có camera phát'}</span>
@@ -1580,6 +1580,8 @@ export function renderTvModeView(state, options = {}) {
                         <h1 class="tv-title">${escapeHtml(state.tournament.name)} — Sân ${escapeHtml(normCourt)}</h1>
                     </div>
                     <div class="tv-topbar-actions">
+                        <button type="button" class="smallbtn" data-action="tv-toggle-fit" title="Đổi kiểu vừa khung / lấp đầy khung">⤢ Khớp khung</button>
+                        <button type="button" class="smallbtn" data-action="tv-fullscreen" title="Phóng to toàn màn hình TV">⛶ Toàn màn hình</button>
                         <button type="button" class="smallbtn" data-action="tv-unmute-video" title="Bật âm thanh TV">🔊 Bật tiếng</button>
                         <button type="button" class="smallbtn icon-only" data-action="refresh-data" title="Làm mới" aria-label="Làm mới">${refreshIcon}</button>
                         <button type="button" class="smallbtn" data-action="toggle-tv-mode">Thoát TV</button>

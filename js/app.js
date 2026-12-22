@@ -40,7 +40,9 @@ import {
     REGISTRATION_TABLE_SQL,
     renderAdminLoginModal,
     renderAdminTab,
-    renderEditRegistrationModal
+    renderEditRegistrationModal,
+    renderLiveCameraOverlay,
+    renderLiveHudScoreboardHtml
 } from './ui-admin.js';
 import {
     LivePublisherController,
@@ -171,6 +173,10 @@ const appState = {
             courtId: '01',
             teamMatchId: initialRoute.controllerMatchId || '',
             subMatchId: '',
+            setIdx: 0,
+            swapSides: false,
+            swapPairA: false,
+            swapPairB: false,
             facingMode: 'environment',
             micEnabled: true,
             hasPreview: false,
@@ -207,6 +213,9 @@ const liveTvViewer = new LiveTvViewerController({
     onStateChange: (info) => {
         const statusEl = document.getElementById('tv-video-conn-status');
         const placeholderEl = document.getElementById('tv-video-placeholder');
+        const pillEl = document.getElementById('tv-live-pill');
+        const tvShell = document.querySelector('.tv-court-shell');
+        const courtCode = tvShell?.dataset?.tvCourt || '';
         if (statusEl) {
             const labels = {
                 idle: 'Chưa có camera phát',
@@ -216,6 +225,15 @@ const liveTvViewer = new LiveTvViewerController({
                 live: 'Đang phát trực tiếp (WebRTC)'
             };
             statusEl.textContent = labels[info.state] || info.state;
+        }
+        if (pillEl && courtCode) {
+            if (info.state === 'live') {
+                pillEl.className = 'tag tag-status-live';
+                pillEl.innerHTML = `<span class="pulse-dot"></span>LIVE · COURT ${courtCode}`;
+            } else if (info.state === 'idle' || info.state === 'waiting') {
+                pillEl.className = 'tag tag-round';
+                pillEl.textContent = `CHỜ PHÁT · COURT ${courtCode}`;
+            }
         }
         if (placeholderEl) {
             placeholderEl.classList.toggle('hidden', info.state === 'live');
@@ -824,6 +842,17 @@ function renderModal() {
         return;
     }
 
+    if (appState.modal.type === 'live-camera') {
+        const existingOverlay = document.getElementById('live-camera-overlay');
+        if (existingOverlay && document.getElementById('live-camera-preview')) {
+            const hud = document.getElementById('live-hud-scoreboard');
+            if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, appState.adminState.liveController);
+            return;
+        }
+        modalRoot.innerHTML = renderLiveCameraOverlay(appState.data, appState.adminState);
+        return;
+    }
+
     if (appState.modal.type === 'team') {
         modalRoot.innerHTML = renderTeamDetailModal(appState.modal.teamId, appState.data);
         return;
@@ -1332,6 +1361,81 @@ async function handleAction(action, el, event) {
         return;
     }
 
+    if (action === 'tv-toggle-fit') {
+        const videoEl = document.getElementById('tv-live-video');
+        if (videoEl) {
+            const isCover = videoEl.classList.toggle('is-cover');
+            el.textContent = isCover ? '⤢ Vừa khung' : '⤢ Lấp đầy';
+        }
+        return;
+    }
+
+    if (action === 'tv-fullscreen') {
+        const stageEl = document.querySelector('.tv-court-shell') || document.querySelector('.tv-video-stage');
+        if (!stageEl) return;
+        if (document.fullscreenElement) {
+            await document.exitFullscreen().catch(() => {});
+        } else {
+            await stageEl.requestFullscreen?.().catch(() => {});
+        }
+        return;
+    }
+
+    if (action === 'open-record-overlay') {
+        if (!appState.isAdmin) return;
+        const ctrl = appState.adminState.liveController;
+        const tm = (appState.data?.teamMatches || []).find((m) => m.id === el.dataset.matchId);
+        const sm = (appState.data?.subMatches || []).find((s) => s.id === el.dataset.subId);
+        const detectedCourt = normalizeCourtCode(sm?.format_override?.court || tm?.court || ctrl.courtId || '01') || '01';
+        ctrl.open = true;
+        ctrl.courtId = detectedCourt;
+        ctrl.teamMatchId = el.dataset.matchId || '';
+        ctrl.subMatchId = el.dataset.subId || '';
+        ctrl.setIdx = Number(el.dataset.setIdx) || 0;
+        appState.modal = { type: 'live-camera' };
+        renderModal();
+
+        const overlayEl = document.getElementById('live-camera-overlay');
+        if (overlayEl) {
+            await overlayEl.requestFullscreen?.().catch(() => {});
+            await screen.orientation?.lock?.('landscape').catch(() => {});
+        }
+        const videoEl = document.getElementById('live-camera-preview');
+        if (videoEl) {
+            try {
+                await livePublisher.startPreview(videoEl, { facingMode: ctrl.facingMode });
+                ctrl.hasPreview = true;
+            } catch (err) {
+                showToast(err.message || 'Không thể mở camera.', true);
+            }
+        }
+        return;
+    }
+
+    if (action === 'live-swap-sides') {
+        const ctrl = appState.adminState.liveController;
+        ctrl.swapSides = !ctrl.swapSides;
+        const hud = document.getElementById('live-hud-scoreboard');
+        if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
+        return;
+    }
+
+    if (action === 'live-swap-pair-a') {
+        const ctrl = appState.adminState.liveController;
+        ctrl.swapPairA = !ctrl.swapPairA;
+        const hud = document.getElementById('live-hud-scoreboard');
+        if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
+        return;
+    }
+
+    if (action === 'live-swap-pair-b') {
+        const ctrl = appState.adminState.liveController;
+        ctrl.swapPairB = !ctrl.swapPairB;
+        const hud = document.getElementById('live-hud-scoreboard');
+        if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
+        return;
+    }
+
     if (action === 'open-live-controller') {
         if (!appState.isAdmin) return;
         const ctrl = appState.adminState.liveController;
@@ -1339,13 +1443,21 @@ async function handleAction(action, el, event) {
         if (el.dataset.courtId) ctrl.courtId = normalizeCourtCode(el.dataset.courtId);
         if (el.dataset.matchId) ctrl.teamMatchId = el.dataset.matchId;
         ctrl.subMatchId = el.dataset.subId || '';
-        renderAll();
+        appState.modal = { type: 'live-camera' };
+        renderModal();
         return;
     }
 
     if (action === 'close-live-controller') {
+        try { screen.orientation?.unlock?.(); } catch {}
+        if (document.fullscreenElement) {
+            await document.exitFullscreen().catch(() => {});
+        }
         await livePublisher.disconnect({ stopCamera: true });
         appState.adminState.liveController.open = false;
+        if (appState.modal?.type === 'live-camera') {
+            appState.modal = null;
+        }
         renderAll();
         return;
     }
@@ -1370,7 +1482,7 @@ async function handleAction(action, el, event) {
         try {
             const videoEl = document.getElementById('live-camera-preview');
             await livePublisher.switchCamera(videoEl);
-            el.textContent = `🔄 Đổi Camera (${livePublisher.facingMode === 'user' ? 'Trước' : 'Sau'})`;
+            el.textContent = 'Đổi Cam';
         } catch (err) {
             showToast(err.message || 'Không thể đổi camera.', true);
         }
@@ -1379,7 +1491,7 @@ async function handleAction(action, el, event) {
 
     if (action === 'live-toggle-mic') {
         const enabled = await livePublisher.toggleMic();
-        el.textContent = enabled ? '🎙️ Mic: Bật' : '🔇 Mic: Tắt';
+        el.textContent = enabled ? 'Mic: Bật' : 'Mic: Tắt';
         return;
     }
 
@@ -1416,23 +1528,22 @@ async function handleAction(action, el, event) {
             appState.data = await store.fetchState();
             ctrl.busy = false;
             showToast(`Court ${courtId} đang phát LIVE & ghi hình!`);
-            // Force refresh UI cleanly
-            const existingPreview = document.getElementById('live-camera-preview');
-            if (existingPreview && livePublisher.mediaStream) {
-                const mainEl = document.getElementById('main-root');
-                if (mainEl) mainEl.innerHTML = renderAdminTab(appState.data, appState.adminState, store.mode);
-                const newVideoEl = document.getElementById('live-camera-preview');
-                if (newVideoEl) {
-                    newVideoEl.srcObject = livePublisher.mediaStream;
-                    newVideoEl.play().catch(() => {});
-                }
-            } else {
+            const hud = document.getElementById('live-hud-scoreboard');
+            if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
+            const ctaWrap = document.querySelector('.live-hud-controls-right');
+            if (ctaWrap) {
+                ctaWrap.innerHTML = `
+                    <button type="button" class="live-hud-stop-btn" data-action="live-stop-live" data-stream-id="${escapeHtml(stream.id)}">Kết thúc</button>
+                    <button type="button" class="live-hud-btn" data-action="close-live-controller">Đóng</button>
+                `;
+            }
+            if (!document.getElementById('live-camera-overlay')) {
                 renderAll();
             }
         } catch (err) {
             ctrl.busy = false;
             el.disabled = false;
-            el.textContent = '● BẮT ĐẦU LIVESTREAM & GHI HÌNH';
+            el.textContent = 'Bắt đầu';
             showToast(err.message || 'Không thể bắt đầu livestream.', true);
         }
         return;
@@ -1457,7 +1568,18 @@ async function handleAction(action, el, event) {
             appState.data = await store.fetchState();
             ctrl.busy = false;
             showToast('Đã kết thúc Livestream. Video đang được xử lý lưu lại!');
-            renderAll();
+            const hud = document.getElementById('live-hud-scoreboard');
+            if (hud) hud.innerHTML = renderLiveHudScoreboardHtml(appState.data, ctrl);
+            const ctaWrap = document.querySelector('.live-hud-controls-right');
+            if (ctaWrap) {
+                ctaWrap.innerHTML = `
+                    <button type="button" class="live-hud-start-btn" data-action="live-go-live" data-court-id="${escapeHtml(ctrl.courtId || '01')}" data-match-id="${escapeHtml(ctrl.teamMatchId || '')}" data-sub-id="${escapeHtml(ctrl.subMatchId || '')}">Bắt đầu</button>
+                    <button type="button" class="live-hud-btn" data-action="close-live-controller">Đóng</button>
+                `;
+            }
+            if (!document.getElementById('live-camera-overlay')) {
+                renderAll();
+            }
         } catch (err) {
             ctrl.busy = false;
             showToast(err.message || 'Lỗi khi kết thúc livestream.', true);
