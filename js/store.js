@@ -444,6 +444,13 @@ class LocalStore {
     async getViewerToken() {
         throw new Error('Chế độ Demo Local chưa có luồng WebRTC LiveKit.');
     }
+
+    async deleteRecording(recordingId) {
+        const state = this._read();
+        state.matchRecordings = (state.matchRecordings || []).filter((r) => r.id !== recordingId);
+        this._write(state);
+        return this._read();
+    }
 }
 
 /**
@@ -1041,6 +1048,14 @@ class SupabaseStore {
             role: 'viewer',
             deviceId
         }, false);
+    }
+
+    async deleteRecording(recordingId) {
+        await this._ensureSucceeded(
+            await this.supabase.from('match_recordings').delete().eq('id', recordingId),
+            'Xóa video trận đấu'
+        );
+        return this.fetchState();
     }
 }
 

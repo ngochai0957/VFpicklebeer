@@ -903,7 +903,7 @@ function renderModal() {
     }
 
     if (appState.modal.type === 'set-history') {
-        modalRoot.innerHTML = renderSubMatchHistoryModal(appState.modal.subId, appState.data, appState.modal);
+        modalRoot.innerHTML = renderSubMatchHistoryModal(appState.modal.subId, appState.data, { ...appState.modal, isAdmin: appState.isAdmin });
         return;
     }
 
@@ -1582,6 +1582,27 @@ async function handleAction(action, el, event) {
             el.disabled = false;
             el.textContent = 'Bắt đầu';
             showToast(err.message || 'Không thể bắt đầu livestream.', true);
+        }
+        return;
+    }
+
+    if (action === 'delete-match-recording') {
+        if (!appState.isAdmin) return;
+        const recId = el.dataset.recordingId;
+        if (!recId) return;
+        const ok = await showConfirmDialog({
+            title: 'Xóa video trận đấu?',
+            message: 'Video này sẽ bị xóa khỏi phần xem lại trong chi tiết trận đấu.',
+            confirmText: 'Xóa video',
+            tone: 'danger'
+        });
+        if (!ok) return;
+        try {
+            appState.data = await store.deleteRecording(recId);
+            showToast('Đã xóa video!');
+            renderAll();
+        } catch (err) {
+            showToast(err.message || 'Không thể xóa video.', true);
         }
         return;
     }

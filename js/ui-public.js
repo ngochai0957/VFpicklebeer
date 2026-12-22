@@ -1498,7 +1498,10 @@ function renderMatchRecordingsSection(recordings = [], isAdmin = false) {
             <div class="recording-replay-card">
                 <div class="recording-replay-head">
                     <span class="tag ${st.cls}">${escapeHtml(st.label)}</span>
-                    ${durationTxt ? `<span class="section-sub tabular">Thời lượng: ${escapeHtml(durationTxt)}</span>` : ''}
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        ${durationTxt ? `<span class="section-sub tabular">Thời lượng: ${escapeHtml(durationTxt)}</span>` : ''}
+                        ${isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-match-recording" data-recording-id="${escapeHtml(rec.id)}">Xóa</button>` : ''}
+                    </div>
                 </div>
                 ${rec.status === 'ready' && rec.playback_url
                     ? `<video class="recording-replay-video" controls playsinline preload="metadata" src="${escapeHtml(rec.playback_url)}"></video>`
