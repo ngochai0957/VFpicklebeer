@@ -184,6 +184,11 @@ test('calculateStandings applies exact tiebreaker order (TM Wins -> SubMatch Win
         { id: 'sf3', team_match_id: 'm_final', level_index: 3, sets: [{ a: 11, b: 0 }], status: 'completed' }
     ];
 
+    // Point Diffs:
+    // A: +18 (33-15) - 3 (8-11) = +15
+    // B: -18 (15-33) + 1 (27-29) = -17  -- Wait: 11-9, 11-9, 5-11 -> 27-29 = -2; Wait: -18 - 2 = -20? No, B scored 15-33 (-18) + 27-29 (-2) = -20
+    // C: +2 (29-27) + 3 (30-29) = +3
+    // So by Cách 1 (Points -> Point Diff), order is A (+15), C (+3), B (-20)
     const standings = calculateStandings(teams, teamMatches, subMatches, cfg);
     assert.deepEqual(standings.map((r) => r.team.id), ['tA', 'tC', 'tB']);
     assert.equal(standings[0].teamMatchWins, 1);
@@ -193,24 +198,18 @@ test('calculateStandings applies exact tiebreaker order (TM Wins -> SubMatch Win
     assert.equal(standings[1].subMatchWins, 3);
     assert.equal(standings[2].subMatchWins, 2);
 
-    // When League Points (3 pts per win) are tied and average match duration is recorded, faster average duration ranks higher
+    // Even when match durations are recorded, Point Diff (not duration) breaks League Point ties!
     const subMatchesWithDuration = [
-        { id: 'sd1', team_match_id: 'm1', level_index: 1, sets: [{ a: 11, b: 5 }, { a: 11, b: 5 }], status: 'completed', format_override: { durationMinutes: 30 } },
-        { id: 'sd2', team_match_id: 'm2', level_index: 1, sets: [{ a: 11, b: 9 }, { a: 11, b: 9 }], status: 'completed', format_override: { durationMinutes: 18 } },
-        { id: 'sd3', team_match_id: 'm3', level_index: 1, sets: [{ a: 11, b: 9 }, { a: 11, b: 9 }], status: 'completed', format_override: { durationMinutes: 20 } }
+        { id: 'sd1', team_match_id: 'm1', level_index: 1, sets: [{ a: 11, b: 5 }, { a: 11, b: 5 }], status: 'completed', format_override: { durationMinutes: 30 } }, // tA +12, tB -12
+        { id: 'sd2', team_match_id: 'm2', level_index: 1, sets: [{ a: 11, b: 9 }, { a: 11, b: 9 }], status: 'completed', format_override: { durationMinutes: 18 } }, // tB +4, tC -4
+        { id: 'sd3', team_match_id: 'm3', level_index: 1, sets: [{ a: 11, b: 9 }, { a: 11, b: 9 }], status: 'completed', format_override: { durationMinutes: 20 } }  // tC +4, tA -4
     ];
-    // Each team played 2 matches:
-    // tA played m1 (30m) & m3 (20m) -> avg 25m
-    // tB played m1 (30m) & m2 (18m) -> avg 24m
-    // tC played m2 (18m) & m3 (20m) -> avg 19m
-    // All 3 teams have 1 Win = 3 points -> Order by fastest avg duration: tC (19m), tB (24m), tA (25m)
-    const standingsByDuration = calculateStandings(teams, teamMatches.slice(0, 3), subMatchesWithDuration, { bestOf: 3, pointsPerSet: 11, levelsCount: 1 });
-    assert.deepEqual(standingsByDuration.map((r) => r.team.id), ['tC', 'tB', 'tA']);
-    assert.equal(standingsByDuration[0].leaguePoints, 3);
-    assert.equal(standingsByDuration[0].avgMatchDurationMinutes, 19);
-    assert.equal(standingsByDuration[1].avgMatchDurationMinutes, 24);
-    assert.equal(standingsByDuration[2].avgMatchDurationMinutes, 25);
-    assert.equal(standingsByDuration[0].tieNote, 'Phân hạng bằng TG trung bình/trận');
+    // tA pointDiff = +8, tC pointDiff = 0, tB pointDiff = -8 -> Order: tA, tC, tB (despite tA having slowest 25m avg duration!)
+    const standingsByDiff = calculateStandings(teams, teamMatches.slice(0, 3), subMatchesWithDuration, { bestOf: 3, pointsPerSet: 11, levelsCount: 1 });
+    assert.deepEqual(standingsByDiff.map((r) => r.team.id), ['tA', 'tC', 'tB']);
+    assert.equal(standingsByDiff[0].leaguePoints, 3);
+    assert.equal(standingsByDiff[0].avgMatchDurationMinutes, 25);
+    assert.equal(standingsByDiff[0].tieNote, 'Phân hạng bằng HS điểm');
     assert.equal(formatMatchDuration(getSubMatchDurationSeconds(subMatchesWithDuration[1])), '18p');
 
     const evalTm1 = evaluateTeamMatch(teamMatches[0], subMatches, cfg);

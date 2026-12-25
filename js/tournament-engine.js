@@ -661,11 +661,8 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
     rows.sort((x, y) => {
         if (y.leaguePoints !== x.leaguePoints) return y.leaguePoints - x.leaguePoints;
         if (y.teamMatchWins !== x.teamMatchWins) return y.teamMatchWins - x.teamMatchWins;
-        if (x.avgMatchDurationSeconds !== null && y.avgMatchDurationSeconds !== null && x.avgMatchDurationSeconds !== y.avgMatchDurationSeconds) {
-            return x.avgMatchDurationSeconds - y.avgMatchDurationSeconds;
-        }
-        if (y.subMatchWins !== x.subMatchWins) return y.subMatchWins - x.subMatchWins;
         if (y.pointDiff !== x.pointDiff) return y.pointDiff - x.pointDiff;
+        if (y.subMatchWins !== x.subMatchWins) return y.subMatchWins - x.subMatchWins;
         if (y.setDiff !== x.setDiff) return y.setDiff - x.setDiff;
         if (y.pointsFor !== x.pointsFor) return y.pointsFor - x.pointsFor;
         return (x.team.seed_order ?? 999) - (y.team.seed_order ?? 999);
@@ -686,12 +683,10 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
                 ? prev
                 : ((next && next.leaguePoints === row.leaguePoints) ? next : null);
             if (peer) {
-                if (row.avgMatchDurationSeconds !== null && peer.avgMatchDurationSeconds !== null && row.avgMatchDurationSeconds !== peer.avgMatchDurationSeconds) {
-                    tieNote = 'Phân hạng bằng TG trung bình/trận';
+                if (row.pointDiff !== peer.pointDiff) {
+                    tieNote = 'Phân hạng bằng HS điểm';
                 } else if (row.subMatchWins !== peer.subMatchWins) {
                     tieNote = 'Phân hạng bằng Trận cặp';
-                } else if (row.pointDiff !== peer.pointDiff) {
-                    tieNote = 'Phân hạng bằng HS điểm';
                 } else if (row.setDiff !== peer.setDiff) {
                     tieNote = 'Phân hạng bằng HS Set';
                 }
