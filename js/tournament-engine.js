@@ -536,11 +536,10 @@ export function evaluateTeamMatch(teamMatch, allSubMatches, tournamentConfig) {
  * Calculates Team League standings using ONLY round_robin matches.
  * Each match is played Best of 3 (3 sets win 2). Winning 1 match awards 3 league points.
  * Ranking tiebreakers:
- *   1. League Points / Team Match Wins (Thắng 1 trận = 3 điểm)
- *   2. Average Match Duration (Thời gian trung bình mỗi trận — nhanh hơn xếp trên khi các đội đều có dữ liệu thời gian)
- *   3. Total Sub-Match Wins (Tổng số trận cặp thắng: mỗi trận cặp thắng = 3 điểm cặp)
- *   4. Point Differential (Hiệu số điểm = Điểm ghi - Điểm thua)
- *   5. Set Differential -> Points For -> Seed Order (deterministic tiebreakers)
+ *   1. League Points / Team Match Wins
+ *   2. Point Differential (Hiệu số điểm = Điểm ghi - Điểm thua)
+ *   3. Total Sub-Match Wins (Tổng số trận cặp thắng)
+ *   4. Set Differential -> Points For -> Seed Order (deterministic tiebreakers)
  */
 export function calculateStandings(teams, teamMatches, subMatches, tournamentConfig) {
     const config = normalizeConfig(tournamentConfig);

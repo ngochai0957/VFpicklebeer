@@ -651,8 +651,8 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                 <div class="tiebreaker-bar">
                     <strong>Thứ tự phân hạng:</strong>
                     <span class="tie-step"><span>01</span>Điểm trận (Thắng 1 trận = ${config.pointsPerWin} điểm)</span>
-                    <span class="tie-step"><span>02</span>Thời gian trung bình mỗi trận (nhanh hơn xếp trên)</span>
-                    <span class="tie-step"><span>03</span>Tổng số trận cặp thắng &amp; Hiệu số điểm</span>
+                    <span class="tie-step"><span>02</span>Hiệu số điểm (Điểm ghi &minus; Điểm thua)</span>
+                    <span class="tie-step"><span>03</span>Tổng số trận cặp thắng &amp; Hiệu số Set</span>
                 </div>
             </div>
 
@@ -1352,9 +1352,9 @@ export function renderRulesTab(state) {
                     <ol>
                         <li><strong>Tổng điểm giải</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
                         <li><strong>Số trận Team Match thắng</strong></li>
-                        <li><strong>Thời gian trung bình mỗi trận</strong> (khi bằng điểm: đội có thời gian trung bình nhanh hơn xếp trên)</li>
+                        <li><strong>Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua)</li>
                         <li><strong>Tổng số trận cặp thắng</strong></li>
-                        <li><strong>Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua), tiếp theo là hiệu số Set và tổng điểm ghi</li>
+                        <li><strong>Hiệu số Set</strong>, tiếp theo là tổng điểm ghi</li>
                     </ol>
                 </article>
             </div>
