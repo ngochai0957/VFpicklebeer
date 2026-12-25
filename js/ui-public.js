@@ -651,8 +651,8 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                 <div class="tiebreaker-bar">
                     <strong>Thứ tự phân hạng:</strong>
                     <span class="tie-step"><span>01</span>Điểm trận (Thắng 1 trận = ${config.pointsPerWin} điểm)</span>
-                    <span class="tie-step"><span>02</span>Hiệu số điểm (Điểm ghi &minus; Điểm thua)</span>
-                    <span class="tie-step"><span>03</span>Tổng số trận cặp thắng &amp; Hiệu số Set</span>
+                    <span class="tie-step"><span>02</span>Đối đầu trực tiếp</span>
+                    <span class="tie-step"><span>03</span>Hiệu số điểm (Ghi &minus; Mất) &amp; Tổng điểm ghi</span>
                 </div>
             </div>
 
@@ -1350,11 +1350,11 @@ export function renderRulesTab(state) {
                         <h3>Tính điểm &amp; Thứ tự xếp hạng đội</h3>
                     </div>
                     <ol>
-                        <li><strong>Tổng điểm giải</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
-                        <li><strong>Số trận Team Match thắng</strong></li>
-                        <li><strong>Hiệu số điểm</strong> (Tổng điểm ghi &minus; Tổng điểm thua)</li>
-                        <li><strong>Tổng số trận cặp thắng</strong></li>
-                        <li><strong>Hiệu số Set</strong>, tiếp theo là tổng điểm ghi</li>
+                        <li><strong>Tổng điểm xếp hạng</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
+                        <li><strong>Kết quả đối đầu trực tiếp</strong> giữa các đội bằng điểm (nếu từ 3 đội trở lên bằng điểm, tính trên các trận giữa những đội đó)</li>
+                        <li><strong>Hiệu số điểm</strong> (tổng điểm ghi được &minus; tổng điểm bị mất)</li>
+                        <li><strong>Tổng điểm ghi được</strong> trong toàn bộ các trận đấu</li>
+                        <li><strong>Bốc thăm</strong> nếu vẫn bằng nhau</li>
                     </ol>
                 </article>
             </div>

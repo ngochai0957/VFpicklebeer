@@ -244,6 +244,34 @@ test('calculateStandings uses pointDiff as tiebreaker #3 when TM Wins and SubMat
     assert.equal(standings[0].pointDiff, 7);
     assert.equal(standings[1].pointDiff, -1);
     assert.equal(standings[2].pointDiff, -6);
+
+    // 2-team tie (with 4 teams): t1 & t2 both finish 2W-1L (6 pts), t2 beat t1 head-to-head so t2 MUST rank #1!
+    const teams2 = [
+        { id: 't1', code: 'A', name: 'Team 1', color: '#111', seed_order: 1 },
+        { id: 't2', code: 'B', name: 'Team 2', color: '#222', seed_order: 2 },
+        { id: 't3', code: 'C', name: 'Team 3', color: '#333', seed_order: 3 },
+        { id: 't4', code: 'D', name: 'Team 4', color: '#444', seed_order: 4 }
+    ];
+    const tm2 = [
+        { id: 'h1', stage: 'round_robin', team_a_id: 't1', team_b_id: 't2', status: 'completed' },
+        { id: 'h2', stage: 'round_robin', team_a_id: 't1', team_b_id: 't3', status: 'completed' },
+        { id: 'h3', stage: 'round_robin', team_a_id: 't1', team_b_id: 't4', status: 'completed' },
+        { id: 'h4', stage: 'round_robin', team_a_id: 't2', team_b_id: 't3', status: 'completed' },
+        { id: 'h5', stage: 'round_robin', team_a_id: 't2', team_b_id: 't4', status: 'completed' },
+        { id: 'h6', stage: 'round_robin', team_a_id: 't3', team_b_id: 't4', status: 'completed' }
+    ];
+    const sm2 = [
+        { id: 'hs1', team_match_id: 'h1', level_index: 1, sets: [{ a: 9, b: 11 }], status: 'completed' },  // t2 beats t1 (+2)
+        { id: 'hs2', team_match_id: 'h2', level_index: 1, sets: [{ a: 11, b: 0 }], status: 'completed' },  // t1 beats t3 (+11)
+        { id: 'hs3', team_match_id: 'h3', level_index: 1, sets: [{ a: 11, b: 0 }], status: 'completed' },  // t1 beats t4 (+11)
+        { id: 'hs4', team_match_id: 'h4', level_index: 1, sets: [{ a: 11, b: 9 }], status: 'completed' },  // t2 beats t3 (+2)
+        { id: 'hs5', team_match_id: 'h5', level_index: 1, sets: [{ a: 0, b: 11 }], status: 'completed' },  // t4 beats t2 (-11)
+        { id: 'hs6', team_match_id: 'h6', level_index: 1, sets: [{ a: 11, b: 9 }], status: 'completed' }   // t3 beats t4 (+2)
+    ];
+    const h2hStandings = calculateStandings(teams2, tm2, sm2, cfg);
+    // t1 (2W, HS +20) vs t2 (2W, HS -7): t2 beat t1 head-to-head -> t2 is Rank 1, t1 is Rank 2!
+    assert.deepEqual(h2hStandings.slice(0, 2).map((r) => r.team.id), ['t2', 't1']);
+    assert.equal(h2hStandings[0].tieNote, 'Phân hạng bằng Đối đầu trực tiếp');
 });
 
 test('escapeHtml neutralizes HTML injection vectors', () => {
@@ -1408,7 +1436,7 @@ test('custom Training match option (cross-team 2-player selection) and flexible 
     assert.ok(officialRulesHtml.includes('Kitchen'));
     assert.ok(officialRulesHtml.includes('Double Bounce'));
     assert.ok(officialRulesHtml.includes('Nguyên tắc điều phối 2 sân thi đấu'));
-    assert.ok(officialRulesHtml.includes('Số trận Team Match thắng'));
+    assert.ok(officialRulesHtml.includes('Kết quả đối đầu trực tiếp'));
     assert.ok(settings1Html.includes('id="set-t-pts-win"'));
     assert.ok(settings1Html.includes('name="pointsPerWin"'));
     assert.ok(settings1Html.includes('value="1"'));
