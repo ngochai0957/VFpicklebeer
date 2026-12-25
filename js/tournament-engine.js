@@ -536,11 +536,9 @@ export function evaluateTeamMatch(teamMatch, allSubMatches, tournamentConfig) {
  * Calculates Team League standings using ONLY round_robin matches.
  * Each match is played Best of 3 (3 sets win 2). Winning 1 match awards 3 league points.
  * Ranking tiebreakers:
- *   1. League Points / Team Match Wins (Tổng điểm xếp hạng / tổng số trận thắng)
- *   2. Head-to-Head among tied teams (Đối đầu trực tiếp giữa các đội bằng điểm)
- *   3. Point Differential (Hiệu số điểm = Điểm ghi - Điểm thua)
- *   4. Total Points For (Tổng điểm ghi được trong toàn bộ các trận đấu)
- *   5. Draw / Seed Order fallback (Bốc thăm nếu vẫn bằng nhau)
+ *   1. League Points / Team Match Wins (Điểm trận)
+ *   2. Point Differential (Hiệu số điểm = Điểm ghi - Điểm mất)
+ *   3. Deterministic fallbacks: Points For -> Sub-Match Wins -> Set Diff -> Seed Order
  */
 export function calculateStandings(teams, teamMatches, subMatches, tournamentConfig) {
     const config = normalizeConfig(tournamentConfig);
@@ -658,43 +656,9 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
         };
     });
 
-    // Compute Head-to-Head mini-league points among teams that share identical League Points
-    const rrCompleted = rrMatches
-        .map((tm) => ({ tm, evalTm: evaluateTeamMatch(tm, subMatches, tournamentConfig) }))
-        .filter((x) => x.evalTm.isCompleted);
-
-    const ptsGroupsMap = new Map();
-    for (const r of rows) {
-        if (!ptsGroupsMap.has(r.leaguePoints)) ptsGroupsMap.set(r.leaguePoints, []);
-        ptsGroupsMap.get(r.leaguePoints).push(r);
-    }
-
-    const h2hPointsByTeam = new Map();
-    for (const group of ptsGroupsMap.values()) {
-        if (group.length < 2) continue;
-        const tiedIds = new Set(group.map((r) => r.team.id));
-        for (const id of tiedIds) h2hPointsByTeam.set(id, 0);
-
-        for (const { tm, evalTm } of rrCompleted) {
-            if (!tiedIds.has(tm.team_a_id) || !tiedIds.has(tm.team_b_id)) continue;
-            if (evalTm.winner === 'A') {
-                h2hPointsByTeam.set(tm.team_a_id, (h2hPointsByTeam.get(tm.team_a_id) || 0) + pointsPerWin);
-            } else if (evalTm.winner === 'B') {
-                h2hPointsByTeam.set(tm.team_b_id, (h2hPointsByTeam.get(tm.team_b_id) || 0) + pointsPerWin);
-            } else if (evalTm.winner === 'DRAW') {
-                const drawPts = pointsPerWin > 1 ? 1 : 0;
-                h2hPointsByTeam.set(tm.team_a_id, (h2hPointsByTeam.get(tm.team_a_id) || 0) + drawPts);
-                h2hPointsByTeam.set(tm.team_b_id, (h2hPointsByTeam.get(tm.team_b_id) || 0) + drawPts);
-            }
-        }
-    }
-
     rows.sort((x, y) => {
         if (y.leaguePoints !== x.leaguePoints) return y.leaguePoints - x.leaguePoints;
         if (y.teamMatchWins !== x.teamMatchWins) return y.teamMatchWins - x.teamMatchWins;
-        const h2hX = h2hPointsByTeam.get(x.team.id) || 0;
-        const h2hY = h2hPointsByTeam.get(y.team.id) || 0;
-        if (h2hY !== h2hX) return h2hY - h2hX;
         if (y.pointDiff !== x.pointDiff) return y.pointDiff - x.pointDiff;
         if (y.pointsFor !== x.pointsFor) return y.pointsFor - x.pointsFor;
         if (y.subMatchWins !== x.subMatchWins) return y.subMatchWins - x.subMatchWins;
@@ -709,7 +673,6 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
     }
 
     return rows.map((row, idx) => {
-        const rowH2h = h2hPointsByTeam.get(row.team.id) || 0;
         let tieNote = '';
         if ((ptsGroups.get(row.leaguePoints) || 0) > 1 && (row.teamMatchesPlayed > 0 || row.subMatchWins + row.subMatchLosses > 0)) {
             const prev = rows[idx - 1];
@@ -718,10 +681,7 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
                 ? prev
                 : ((next && next.leaguePoints === row.leaguePoints) ? next : null);
             if (peer) {
-                const peerH2h = h2hPointsByTeam.get(peer.team.id) || 0;
-                if (rowH2h !== peerH2h) {
-                    tieNote = 'Phân hạng bằng Đối đầu trực tiếp';
-                } else if (row.pointDiff !== peer.pointDiff) {
+                if (row.pointDiff !== peer.pointDiff) {
                     tieNote = 'Phân hạng bằng HS điểm';
                 } else if (row.pointsFor !== peer.pointsFor) {
                     tieNote = 'Phân hạng bằng Tổng điểm ghi';
@@ -734,7 +694,6 @@ export function calculateStandings(teams, teamMatches, subMatches, tournamentCon
         }
         return {
             rank: idx + 1,
-            h2hPoints: rowH2h,
             tieNote,
             ...row
         };

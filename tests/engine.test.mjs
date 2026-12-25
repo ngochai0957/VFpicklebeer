@@ -269,9 +269,9 @@ test('calculateStandings uses pointDiff as tiebreaker #3 when TM Wins and SubMat
         { id: 'hs6', team_match_id: 'h6', level_index: 1, sets: [{ a: 11, b: 9 }], status: 'completed' }   // t3 beats t4 (+2)
     ];
     const h2hStandings = calculateStandings(teams2, tm2, sm2, cfg);
-    // t1 (2W, HS +20) vs t2 (2W, HS -7): t2 beat t1 head-to-head -> t2 is Rank 1, t1 is Rank 2!
-    assert.deepEqual(h2hStandings.slice(0, 2).map((r) => r.team.id), ['t2', 't1']);
-    assert.equal(h2hStandings[0].tieNote, 'Phân hạng bằng Đối đầu trực tiếp');
+    // t1 (2W, HS +20) vs t2 (2W, HS -7): ranked strictly by pointDiff -> t1 is Rank 1, t2 is Rank 2!
+    assert.deepEqual(h2hStandings.slice(0, 2).map((r) => r.team.id), ['t1', 't2']);
+    assert.equal(h2hStandings[0].tieNote, 'Phân hạng bằng HS điểm');
 });
 
 test('escapeHtml neutralizes HTML injection vectors', () => {
@@ -1436,7 +1436,7 @@ test('custom Training match option (cross-team 2-player selection) and flexible 
     assert.ok(officialRulesHtml.includes('Kitchen'));
     assert.ok(officialRulesHtml.includes('Double Bounce'));
     assert.ok(officialRulesHtml.includes('Nguyên tắc điều phối 2 sân thi đấu'));
-    assert.ok(officialRulesHtml.includes('Kết quả đối đầu trực tiếp'));
+    assert.ok(officialRulesHtml.includes('Hiệu số điểm'));
     assert.ok(settings1Html.includes('id="set-t-pts-win"'));
     assert.ok(settings1Html.includes('name="pointsPerWin"'));
     assert.ok(settings1Html.includes('value="1"'));
