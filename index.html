@@ -8,6 +8,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#18181B">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="apple-touch-icon" href="./icons/icon-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
     <title>VaciF PickleBeer 2026 — Team League</title>
     <meta name="description"
         content="Theo dõi trực tiếp bảng xếp hạng, lịch thi đấu, đội hình cố định và tỉ số từng set giải VACIF PickleBeer Team League.">
@@ -51,6 +54,13 @@
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <script type="module" src="./js/app.js?v=20261222-93"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
+    </script>
 </body>
 
 </html>

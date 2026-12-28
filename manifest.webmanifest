@@ -1,0 +1,25 @@
+{
+  "name": "VaciF PickleBeer 2026",
+  "short_name": "PickleBeer",
+  "description": "Bảng điểm trực tiếp, livestream sân đấu và xếp hạng giải VaciF PickleBeer 2026.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#18181B",
+  "theme_color": "#18181B",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
