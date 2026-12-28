@@ -150,7 +150,7 @@ export function renderTeamMatchCard(tm, context, isAdmin = false, options = {}) 
 
     const matchCourts = getTeamMatchCourts(visibleSubs.length > 0 ? visibleSubs : evalTm.subMatches, tm);
     const isMultiCourt = matchCourts.length > 1;
-    const headerCourtText = matchCourts.join(' · ');
+    const headerCourtText = matchCourts.map((c) => (String(c).length > 30 ? `${String(c).slice(0, 30)}…` : c)).join(' · ');
     const headerSchedText = formatScheduleRaw(tm.scheduled_time);
 
     const allPairs = Array.from(pairsMap.values());

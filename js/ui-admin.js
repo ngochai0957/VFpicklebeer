@@ -649,7 +649,7 @@ function renderScoreOperatorSubtab(state, adminState) {
                         <div class="scorer-sub-settings-grid">
                             <div>
                                 <label class="form-label" style="font-size:11px;margin-bottom:3px;">Sân riêng</label>
-                                <input type="text" class="form-input" style="padding:6px 10px;font-size:12.5px;" data-action="sub-override-field" data-sub-id="${escapeHtml(sm.id)}" data-field="court" value="${escapeHtml(ovCourt)}" placeholder="Theo trận (${escapeHtml(match.court || 'Sân 1')})">
+                                <input type="text" maxlength="30" class="form-input" style="padding:6px 10px;font-size:12.5px;" data-action="sub-override-field" data-sub-id="${escapeHtml(sm.id)}" data-field="court" value="${escapeHtml(ovCourt)}" placeholder="Theo trận (${escapeHtml(match.court || 'Sân 1')})">
                             </div>
                             <div>
                                 <label class="form-label" style="font-size:11px;margin-bottom:3px;">Giờ riêng</label>
