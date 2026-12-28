@@ -81,13 +81,12 @@ export class LivePublisherController {
         // Stop previous tracks first (required on iOS Safari before switching cameras)
         this._stopMediaTracks();
 
-        const constraints = {
+        const primaryConstraints = {
             video: {
                 facingMode: { ideal: this.facingMode },
                 width: { ideal: opts.width || 1280 },
                 height: { ideal: opts.height || 720 },
-                aspectRatio: { ideal: 16 / 9 },
-                frameRate: { ideal: opts.frameRate || 30, max: 30 }
+                frameRate: { ideal: opts.frameRate || 30 }
             },
             audio: {
                 echoCancellation: true,
@@ -95,15 +94,33 @@ export class LivePublisherController {
             }
         };
 
-        this.mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        try {
+            this.mediaStream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+        } catch {
+            try {
+                this.mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: this.facingMode } },
+                    audio: true
+                });
+            } catch {
+                this.mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: true,
+                    audio: true
+                });
+            }
+        }
         for (const t of this.mediaStream.getAudioTracks()) {
             t.enabled = this.micEnabled;
         }
 
         if (this.videoEl) {
-            this.videoEl.srcObject = this.mediaStream;
             this.videoEl.muted = true;
             this.videoEl.playsInline = true;
+            this.videoEl.autoplay = true;
+            this.videoEl.srcObject = this.mediaStream;
+            this.videoEl.onloadedmetadata = () => {
+                this.videoEl?.play?.().catch(() => {});
+            };
             await this.videoEl.play().catch(() => {});
         }
 

@@ -1584,6 +1584,7 @@ async function handleAction(action, el, event) {
             try {
                 await livePublisher.startPreview(videoEl, { facingMode: ctrl.facingMode });
                 ctrl.hasPreview = true;
+                videoEl.play?.().catch(() => {});
 
                 // If this court/match already has a 'live' stream in DB (e.g. phone reloaded),
                 // automatically resume publishing to that LiveKit room!
