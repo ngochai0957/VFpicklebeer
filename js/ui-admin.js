@@ -920,8 +920,9 @@ function renderScheduleEditorSubtab(state, adminState = {}) {
         const tB = sides.teamB;
         const ev = evaluateTeamMatch(tm, state.subMatches, config);
         const courtsList = getTeamMatchCourts(ev.subMatches, tm);
-        const courtSummary = courtsList.join(' · ');
-        const schedSummary = formatScheduleRaw(tm.scheduled_time);
+        const courtSummary = courtsList.map((c) => (String(c).length > 30 ? `${String(c).slice(0, 30)}…` : c)).join(' · ');
+        const rawSched = formatScheduleRaw(tm.scheduled_time);
+        const schedSummary = rawSched.length > 40 ? `${rawSched.slice(0, 40)}…` : rawSched;
         const metaText = [courtSummary, schedSummary].filter(Boolean).join(' · ');
         const parsedSched = parseScheduleValue(tm.scheduled_time);
         const statusTag = tm.status === 'live'
