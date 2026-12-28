@@ -650,7 +650,7 @@ export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}
                 </div>
                 <div class="tiebreaker-bar">
                     <strong>Thứ tự phân hạng:</strong>
-                    <span class="tie-step"><span>01</span>Điểm trận (Thắng 1 trận = ${config.pointsPerWin} điểm)</span>
+                    <span class="tie-step"><span>01</span>Điểm trận cặp (Thắng 1 trận cặp = ${config.pointsPerWin} điểm)</span>
                     <span class="tie-step"><span>02</span>Hiệu số điểm (Điểm ghi &minus; Điểm mất)</span>
                 </div>
             </div>
@@ -1349,7 +1349,7 @@ export function renderRulesTab(state) {
                         <h3>Tính điểm &amp; Thứ tự xếp hạng đội</h3>
                     </div>
                     <ol>
-                        <li><strong>Điểm trận</strong> (Thắng 1 trận = ${config.pointsPerWin} điểm; thắng tối thiểu <strong>${majorityNeed}/${config.levelsCount}</strong> trận cặp để thắng Team Match)</li>
+                        <li><strong>Điểm trận cặp</strong> (Thắng 1 trận cặp = ${config.pointsPerWin} điểm)</li>
                         <li><strong>Hiệu số điểm</strong> (tổng điểm ghi được &minus; tổng điểm bị mất)</li>
                     </ol>
                 </article>

@@ -1406,8 +1406,8 @@ test('custom Training match option (cross-team 2-player selection) and flexible 
     const standings1Html = renderStandingsTab(state1Pt, false);
     const rules1Html = renderRulesTab(state1Pt);
     const settings1Html = renderAdminTab(state1Pt, { subtab: 'settings' }, 'local');
-    assert.ok(standings1Html.includes('Thắng 1 trận = 1 điểm'));
-    assert.ok(rules1Html.includes('Thắng 1 trận = 1 điểm'));
+    assert.ok(standings1Html.includes('Thắng 1 trận cặp = 1 điểm'));
+    assert.ok(rules1Html.includes('Thắng 1 trận cặp = 1 điểm'));
     assert.ok(rules1Html.includes('3 Set thắng 2 (Best of 3)'));
     assert.ok(rules1Html.includes('Đổi sân khi một bên đạt <strong>6 điểm</strong>'));
 
