@@ -1133,7 +1133,7 @@ function renderScheduleEditorSubtab(state, adminState = {}) {
     `;
 }
 
-function renderSettingsSubtab(state, storeMode) {
+function renderSettingsSubtab(state, storeMode, adminState = {}) {
     const t = state.tournament;
     const config = normalizeConfig(t?.config);
 
@@ -1238,6 +1238,35 @@ function renderSettingsSubtab(state, storeMode) {
                             Nhập từ JSON
                             <input type="file" accept=".json,application/json" id="admin-import-json-input" class="hidden">
                         </label>
+                    </div>
+
+                    <hr class="settings-divider">
+
+                    <div class="archive-settings-box">
+                        <h4 style="margin:0 0 6px;font-size:14px;">Lưu Lịch Sử Tour</h4>
+                        <p class="section-sub" style="margin:0 0 8px;">Chụp lại toàn bộ Bảng xếp hạng, Lịch đấu, Tỉ số và Video Replay của giải hiện tại để lưu làm lịch sử trước khi tạo giải mới.</p>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                            <input type="text" id="archive-title-input" class="form-input" style="flex:1;min-width:200px;" value="${escapeHtml(state.tournament?.name || 'Tour')} (${new Date().toLocaleDateString('vi-VN')})" placeholder="Nhập tên Tour cần lưu...">
+                            <button type="button" class="btn btn-primary btn-sm" data-action="save-tour-archive">Lưu Tour vào Lịch sử</button>
+                        </div>
+                        ${adminState.archivesTableMissing ? `
+                            <div class="section-sub" style="color:var(--amber);">Chưa có bảng <code>tournament_archives</code> trên Supabase — hãy chạy <code>supabase/tournament_archives_migration.sql</code>.</div>
+                        ` : ''}
+                        <div class="archive-admin-list">
+                            ${(adminState.archives || []).length > 0 ? (adminState.archives || []).map((arc) => `
+                                <div class="live-rec-row">
+                                    <div>
+                                        <strong>${escapeHtml(arc.title)}</strong>
+                                        <div class="section-sub">${arc.champion_name ? `🏆 ${escapeHtml(arc.champion_name)} · ` : ''}${Number(arc.teams_count) || 0} đội · ${Number(arc.matches_count) || 0} trận · ${new Date(arc.archived_at).toLocaleDateString('vi-VN')}</div>
+                                    </div>
+                                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                        <button type="button" class="btn btn-secondary btn-sm" data-action="view-tour-archive" data-archive-id="${escapeHtml(arc.id)}">Xem lại</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" data-action="restore-tour-archive" data-archive-id="${escapeHtml(arc.id)}">Khôi phục</button>
+                                        <button type="button" class="btn btn-danger btn-sm" data-action="delete-tour-archive" data-archive-id="${escapeHtml(arc.id)}">Xóa</button>
+                                    </div>
+                                </div>
+                            `).join('') : '<div class="section-sub">Chưa có Tour nào được lưu.</div>'}
+                        </div>
                     </div>
 
                     <hr class="settings-divider">
@@ -1830,7 +1859,7 @@ export function renderAdminTab(state, adminState, storeMode) {
     else if (subtab === 'registrations') bodyHtml = renderRegistrationsSubtab(state, adminState, storeMode);
     else if (subtab === 'teams') bodyHtml = renderTeamsEditorSubtab(state, adminState);
     else if (subtab === 'schedule') bodyHtml = renderScheduleEditorSubtab(state, adminState);
-    else if (subtab === 'settings') bodyHtml = renderSettingsSubtab(state, storeMode);
+    else if (subtab === 'settings') bodyHtml = renderSettingsSubtab(state, storeMode, adminState);
 
     return `
         <section class="admin-shell">

@@ -58,7 +58,9 @@ import {
 } from '../js/tournament-engine.js';
 import { createInitialDemoState } from '../js/demo-data.js';
 import {
+    renderArchiveBanner,
     renderAwardsTab,
+    renderHistoryTab,
     renderLiveSpotlight,
     renderMatchesTab,
     renderRegisterPage,
@@ -1726,4 +1728,36 @@ test('Live Streaming Admin, Fixed TV Court Isolation, and Match Replay rendering
     const detailProcHtml = renderTeamMatchDetailModal(tm2.id, state, false);
     assert.ok(detailProcHtml.includes('Đang xử lý video'));
     assert.equal(detailProcHtml.includes('<video class="recording-replay-video"'), false);
+});
+
+test('Tournament Archives / History Tab and Admin Settings Archive UI', () => {
+    const state = createInitialDemoState('archive_test');
+    const archives = [
+        {
+            id: 'arc_1',
+            title: 'VaciF PickleBeer Mùa 1',
+            champion_name: 'Team A',
+            teams_count: 6,
+            matches_count: 15,
+            archived_at: '2026-12-29T03:00:00Z',
+            snapshot: state
+        }
+    ];
+
+    const historyPublicHtml = renderHistoryTab(archives, { isAdmin: false });
+    assert.ok(historyPublicHtml.includes('VaciF PickleBeer Mùa 1'));
+    assert.ok(historyPublicHtml.includes('Team A'));
+    assert.ok(historyPublicHtml.includes('data-action="view-tour-archive"'));
+    assert.equal(historyPublicHtml.includes('data-action="delete-tour-archive"'), false);
+
+    const historyAdminHtml = renderHistoryTab(archives, { isAdmin: true });
+    assert.ok(historyAdminHtml.includes('data-action="delete-tour-archive"'));
+
+    const bannerHtml = renderArchiveBanner(archives[0]);
+    assert.ok(bannerHtml.includes('Đang xem lại lịch sử Tour'));
+    assert.ok(bannerHtml.includes('data-action="exit-tour-archive"'));
+
+    const settingsHtml = renderAdminTab(state, { subtab: 'settings', archives }, 'supabase');
+    assert.ok(settingsHtml.includes('data-action="save-tour-archive"'));
+    assert.ok(settingsHtml.includes('data-action="restore-tour-archive"'));
 });

@@ -68,7 +68,8 @@ function normalizeState(raw, tournamentId) {
         registrations: Array.isArray(raw?.registrations) ? raw.registrations : [],
         courts: Array.isArray(raw?.courts) && raw.courts.length > 0 ? raw.courts : defaultCourts(tournamentId),
         matchStreams: Array.isArray(raw?.matchStreams) ? raw.matchStreams : [],
-        matchRecordings: Array.isArray(raw?.matchRecordings) ? raw.matchRecordings : []
+        matchRecordings: Array.isArray(raw?.matchRecordings) ? raw.matchRecordings : [],
+        archives: Array.isArray(raw?.archives) ? raw.archives : []
     };
 }
 
@@ -450,6 +451,26 @@ class LocalStore {
         state.matchRecordings = (state.matchRecordings || []).filter((r) => r.id !== recordingId);
         this._write(state);
         return this._read();
+    }
+
+    async fetchArchives() {
+        const state = this._read();
+        return { rows: Array.isArray(state.archives) ? state.archives : [], tableMissing: false };
+    }
+
+    async saveArchive(entry) {
+        const state = this._read();
+        const list = Array.isArray(state.archives) ? state.archives : [];
+        state.archives = [entry, ...list];
+        this._write(state);
+        return { rows: state.archives, tableMissing: false };
+    }
+
+    async deleteArchive(archiveId) {
+        const state = this._read();
+        state.archives = (state.archives || []).filter((a) => a.id !== archiveId);
+        this._write(state);
+        return { rows: state.archives, tableMissing: false };
     }
 }
 
@@ -1056,6 +1077,52 @@ class SupabaseStore {
             'Xóa video trận đấu'
         );
         return this.fetchState();
+    }
+
+    _isMissingArchivesTable(error) {
+        if (!error) return false;
+        const msg = String(error.message || '').toLowerCase();
+        return error.code === '42P01'
+            || error.code === 'PGRST205'
+            || (msg.includes('tournament_archives') && (msg.includes('does not exist') || msg.includes('schema cache')));
+    }
+
+    async fetchArchives() {
+        const { data, error } = await this.supabase
+            .from('tournament_archives')
+            .select('*')
+            .eq('tournament_id', this.tournamentId)
+            .order('archived_at', { ascending: false });
+        if (error) {
+            if (this._isMissingArchivesTable(error)) {
+                return { rows: [], tableMissing: true };
+            }
+            throw new Error(`Không thể tải lịch sử tour: ${error.message}`);
+        }
+        return { rows: data || [], tableMissing: false };
+    }
+
+    async saveArchive(entry) {
+        const row = {
+            ...entry,
+            tournament_id: this.tournamentId
+        };
+        const { error } = await this.supabase.from('tournament_archives').insert(row);
+        if (error) {
+            if (this._isMissingArchivesTable(error)) {
+                throw new Error('Bảng tournament_archives chưa được tạo trên Supabase. Hãy chạy file supabase/tournament_archives_migration.sql.');
+            }
+            throw new Error(`Không thể lưu lịch sử tour: ${error.message}`);
+        }
+        return this.fetchArchives();
+    }
+
+    async deleteArchive(archiveId) {
+        await this._ensureSucceeded(
+            await this.supabase.from('tournament_archives').delete().eq('id', archiveId),
+            'Xóa lịch sử tour'
+        );
+        return this.fetchArchives();
     }
 }
 

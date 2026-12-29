@@ -50,8 +50,10 @@ import {
     getOrCreateDeviceId
 } from './live-client.js';
 import {
+    renderArchiveBanner,
     renderAwardsTab,
     renderAwardsVisibilityBar,
+    renderHistoryTab,
     renderLiveSpotlight,
     renderMatchesTab,
     renderRegisterPage,
@@ -77,7 +79,7 @@ function generateSessionMaskSeed() {
     return Math.floor(Math.random() * 999983) + 1;
 }
 
-const VALID_TABS = new Set(['standings', 'matches', 'teams', 'rules', 'admin']);
+const VALID_TABS = new Set(['standings', 'matches', 'teams', 'rules', 'history', 'admin']);
 const VALID_ADMIN_SUBTABS = new Set(['scores', 'live', 'teams', 'schedule', 'registrations', 'settings']);
 
 function isRegisterPageMode() {
@@ -142,6 +144,7 @@ const appState = {
     isAdmin: false,
     adminEmail: null,
     activeTab: initialRoute.tab,
+    viewingArchive: null,
     tvMode: initialRoute.tvMode,
     tvCourtId: initialRoute.tvCourtId || null,
     sessionMaskSeed: generateSessionMaskSeed(),
@@ -166,6 +169,8 @@ const appState = {
         rallyUndoBySet: {},
         registrations: [],
         registrationsTableMissing: false,
+        archives: [],
+        archivesTableMissing: false,
         regQuery: '',
         regStatusFilter: 'all',
         liveController: {
@@ -738,6 +743,9 @@ function renderHeroAndNav() {
                         <button type="button" class="nav-tab ${tab === 'rules' ? 'active' : ''}" data-action="switch-tab" data-tab="rules">
                             Thể Thức
                         </button>
+                        <button type="button" class="nav-tab ${tab === 'history' ? 'active' : ''}" data-action="switch-tab" data-tab="history">
+                            Lịch Sử Tour
+                        </button>
                         ${adminTabHtml}
                     </nav>
                 </div>
@@ -952,19 +960,28 @@ function renderMainContent() {
         return;
     }
 
+    const displayState = (appState.viewingArchive && appState.activeTab !== 'admin')
+        ? appState.viewingArchive.snapshot
+        : state;
+    const effectiveAdmin = appState.viewingArchive ? false : appState.isAdmin;
+    const archiveBannerHtml = (appState.viewingArchive && appState.activeTab !== 'admin')
+        ? renderArchiveBanner(appState.viewingArchive)
+        : '';
+
     const liveBanner = appState.activeTab === 'standings'
-        ? renderLiveSpotlight(state, appState.isAdmin, true)
+        ? renderLiveSpotlight(displayState, effectiveAdmin, true)
         : '';
 
     let tabHtml = '';
     if (appState.activeTab === 'standings') {
-        tabHtml = renderStandingsTab(state, appState.isAdmin, appState.sessionMaskSeed, { includePlayoff: false });
+        tabHtml = renderStandingsTab(displayState, effectiveAdmin, appState.sessionMaskSeed, { includePlayoff: false });
     }
-    else if (appState.activeTab === 'matches') tabHtml = renderMatchesTab(state, appState.filters, appState.isAdmin);
-    else if (appState.activeTab === 'teams') tabHtml = renderTeamsTab(state, appState.teamsQuery);
-    else if (appState.activeTab === 'rules') tabHtml = renderRulesTab(state);
+    else if (appState.activeTab === 'matches') tabHtml = renderMatchesTab(displayState, appState.filters, effectiveAdmin);
+    else if (appState.activeTab === 'teams') tabHtml = renderTeamsTab(displayState, appState.teamsQuery);
+    else if (appState.activeTab === 'rules') tabHtml = renderRulesTab(displayState);
+    else if (appState.activeTab === 'history') tabHtml = renderHistoryTab(appState.adminState.archives, { isAdmin: appState.isAdmin });
 
-    const contentHtml = `${liveBanner}${tabHtml}`;
+    const contentHtml = `${archiveBannerHtml}${liveBanner}${tabHtml}`;
     mainEl.classList.toggle('hidden', !contentHtml.trim());
     mainEl.innerHTML = contentHtml;
 }
@@ -998,18 +1015,23 @@ function renderModal() {
         return;
     }
 
+    const displayState = (appState.viewingArchive && appState.activeTab !== 'admin')
+        ? appState.viewingArchive.snapshot
+        : appState.data;
+    const effectiveAdmin = appState.viewingArchive ? false : appState.isAdmin;
+
     if (appState.modal.type === 'team') {
-        modalRoot.innerHTML = renderTeamDetailModal(appState.modal.teamId, appState.data);
+        modalRoot.innerHTML = renderTeamDetailModal(appState.modal.teamId, displayState);
         return;
     }
 
     if (appState.modal.type === 'match-detail') {
-        modalRoot.innerHTML = renderTeamMatchDetailModal(appState.modal.matchId, appState.data, appState.isAdmin);
+        modalRoot.innerHTML = renderTeamMatchDetailModal(appState.modal.matchId, displayState, effectiveAdmin);
         return;
     }
 
     if (appState.modal.type === 'set-history') {
-        modalRoot.innerHTML = renderSubMatchHistoryModal(appState.modal.subId, appState.data, { ...appState.modal, isAdmin: appState.isAdmin });
+        modalRoot.innerHTML = renderSubMatchHistoryModal(appState.modal.subId, displayState, { ...appState.modal, isAdmin: effectiveAdmin });
         return;
     }
 
@@ -1740,6 +1762,106 @@ async function handleAction(action, el, event) {
             el.disabled = false;
             el.textContent = 'Bắt đầu';
             showToast(err.message || 'Không thể bắt đầu livestream.', true);
+        }
+        return;
+    }
+
+    if (action === 'save-tour-archive') {
+        if (!appState.isAdmin || !appState.data) return;
+        const inputEl = document.getElementById('archive-title-input');
+        const title = String(inputEl?.value || appState.data.tournament?.name || 'Tour').trim();
+        if (!title) {
+            showToast('Vui lòng nhập tên Tour cần lưu.', true);
+            return;
+        }
+        try {
+            const config = normalizeConfig(appState.data.tournament?.config);
+            const standings = calculateStandings(appState.data.teams, appState.data.teamMatches, appState.data.subMatches, config);
+            const championName = standings[0]?.team?.name || '';
+            const entry = {
+                id: `arc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                title,
+                subtitle: appState.data.tournament?.subtitle || '',
+                champion_name: championName,
+                teams_count: (appState.data.teams || []).length,
+                matches_count: (appState.data.teamMatches || []).length,
+                snapshot: {
+                    tournament: appState.data.tournament,
+                    teams: appState.data.teams || [],
+                    teamPairs: appState.data.teamPairs || [],
+                    teamMatches: appState.data.teamMatches || [],
+                    subMatches: appState.data.subMatches || [],
+                    matchRecordings: appState.data.matchRecordings || []
+                },
+                archived_at: new Date().toISOString()
+            };
+            const res = await store.saveArchive(entry);
+            appState.adminState.archives = res.rows || [];
+            appState.adminState.archivesTableMissing = Boolean(res.tableMissing);
+            showToast(`Đã lưu "${title}" vào Lịch sử Tour!`);
+            renderAll();
+        } catch (err) {
+            showToast(err.message || 'Không thể lưu lịch sử Tour.', true);
+        }
+        return;
+    }
+
+    if (action === 'view-tour-archive') {
+        const arc = (appState.adminState.archives || []).find((a) => a.id === el.dataset.archiveId);
+        if (!arc) return;
+        appState.viewingArchive = arc;
+        appState.activeTab = 'standings';
+        renderAll();
+        return;
+    }
+
+    if (action === 'exit-tour-archive') {
+        appState.viewingArchive = null;
+        renderAll();
+        return;
+    }
+
+    if (action === 'restore-tour-archive') {
+        if (!appState.isAdmin) return;
+        const arc = (appState.adminState.archives || []).find((a) => a.id === el.dataset.archiveId);
+        if (!arc?.snapshot) return;
+        const ok = await showConfirmDialog({
+            title: 'Khôi phục Tour này làm giải hiện tại?',
+            message: `Dữ liệu giải hiện tại sẽ được thay thế bằng "${arc.title}". Hãy chắc chắn bạn đã lưu Tour hiện tại nếu cần.`,
+            confirmText: 'Khôi phục',
+            tone: 'danger'
+        });
+        if (!ok) return;
+        try {
+            appState.data = await store.importFullState(arc.snapshot);
+            appState.viewingArchive = null;
+            showToast(`Đã khôi phục "${arc.title}"!`);
+            renderAll();
+        } catch (err) {
+            showToast(err.message || 'Không thể khôi phục Tour.', true);
+        }
+        return;
+    }
+
+    if (action === 'delete-tour-archive') {
+        if (!appState.isAdmin) return;
+        const arcId = el.dataset.archiveId;
+        if (!arcId) return;
+        const ok = await showConfirmDialog({
+            title: 'Xóa lịch sử Tour?',
+            message: 'Bản lưu lịch sử Tour này sẽ bị xóa vĩnh viễn.',
+            confirmText: 'Xóa',
+            tone: 'danger'
+        });
+        if (!ok) return;
+        try {
+            const res = await store.deleteArchive(arcId);
+            appState.adminState.archives = res.rows || [];
+            if (appState.viewingArchive?.id === arcId) appState.viewingArchive = null;
+            showToast('Đã xóa lịch sử Tour!');
+            renderAll();
+        } catch (err) {
+            showToast(err.message || 'Không thể xóa lịch sử Tour.', true);
         }
         return;
     }
@@ -3536,6 +3658,13 @@ async function bootstrap() {
         appState.isAdmin = auth.isAdmin;
         appState.adminEmail = auth.email;
         appState.data = await store.fetchState();
+        try {
+            const arcRes = await store.fetchArchives();
+            appState.adminState.archives = arcRes.rows || [];
+            appState.adminState.archivesTableMissing = Boolean(arcRes.tableMissing);
+        } catch {
+            // non-fatal if archives table not created yet
+        }
         if (appState.isAdmin) {
             await loadAdminRegistrations({ rerenderAfter: false });
         }

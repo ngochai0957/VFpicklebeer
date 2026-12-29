@@ -537,6 +537,57 @@ export function renderPlayoffSection(state, isAdmin = false) {
     `;
 }
 
+export function renderArchiveBanner(archive) {
+    if (!archive) return '';
+    return `
+        <div class="card card-pad archive-viewing-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;border-color:var(--emerald);">
+            <div>
+                <div class="section-sub" style="font-weight:700;color:var(--emerald);text-transform:uppercase;font-size:11px;">Đang xem lại lịch sử Tour</div>
+                <strong style="font-size:16px;">${escapeHtml(archive.title)}</strong>
+                ${archive.champion_name ? `<span class="section-sub" style="margin-left:8px;">🏆 Vô địch: <strong>${escapeHtml(archive.champion_name)}</strong></span>` : ''}
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-action="exit-tour-archive">← Quay lại giải hiện tại</button>
+        </div>
+    `;
+}
+
+export function renderHistoryTab(archives = [], options = {}) {
+    const cardsHtml = (archives || []).length > 0
+        ? `<div class="live-courts-grid">${archives.map((arc) => `
+            <div class="card card-pad">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px;">
+                    <div>
+                        <div class="section-sub">${new Date(arc.archived_at).toLocaleDateString('vi-VN')}</div>
+                        <h3 style="margin:2px 0 0;font-size:16px;">${escapeHtml(arc.title)}</h3>
+                    </div>
+                    ${arc.champion_name ? `<span class="tag tag-status-completed">🏆 ${escapeHtml(arc.champion_name)}</span>` : ''}
+                </div>
+                <div class="section-sub" style="margin-bottom:12px;">
+                    ${Number(arc.teams_count) || 0} đội · ${Number(arc.matches_count) || 0} lượt đấu
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" data-action="view-tour-archive" data-archive-id="${escapeHtml(arc.id)}">Xem kết quả &amp; Video</button>
+                    ${options.isAdmin ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-tour-archive" data-archive-id="${escapeHtml(arc.id)}">Xóa</button>` : ''}
+                </div>
+            </div>
+        `).join('')}</div>`
+        : `
+            <div class="card card-pad">
+                <div class="empty-state">Chưa có lịch sử Tour nào được lưu. Admin có thể vào <strong>Quản trị → Thiết Lập Chung → Lưu Tour vào Lịch sử</strong> sau khi kết thúc mỗi giải.</div>
+            </div>
+        `;
+
+    return `
+        <section class="section-block">
+            <div class="section-header">
+                <h2 class="section-title">Lịch Sử Các Mùa Giải (Tour)</h2>
+                <span class="section-sub">Xem lại bảng xếp hạng, tỉ số từng set và video các giải đấu đã qua</span>
+            </div>
+            ${cardsHtml}
+        </section>
+    `;
+}
+
 export function renderStandingsTab(state, isAdmin, maskSeed = null, options = {}) {
     const config = normalizeConfig(state.tournament?.config);
     const standings = calculateStandings(state.teams, state.teamMatches, state.subMatches, config);
